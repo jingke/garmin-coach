@@ -1,0 +1,23 @@
+"""应用配置：全部从环境变量读取，密钥不入代码库。"""
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+# 显式加载 backend/.env，不依赖启动时的工作目录；
+# 容器里环境变量由 compose 注入，load_dotenv 不会覆盖已有变量
+load_dotenv(BASE_DIR / ".env")
+DATA_DIR = Path(os.getenv("GARMIN_COACH_DATA", BASE_DIR / "data"))
+DB_PATH = DATA_DIR / "garmin.db"
+
+GARMIN_EMAIL = os.getenv("GARMIN_EMAIL", "")
+GARMIN_PASSWORD = os.getenv("GARMIN_PASSWORD", "")
+GARMIN_IS_CN = os.getenv("GARMIN_IS_CN", "false").lower() == "true"
+GARMIN_TOKEN_DIR = Path(
+    os.path.expanduser(os.getenv("GARMIN_TOKEN_DIR", "~/.garmin-coach/tokens"))
+)
+
+LLM_BASE_URL = os.getenv("LLM_BASE_URL", "https://api.openai.com/v1")
+LLM_API_KEY = os.getenv("LLM_API_KEY", "")
+LLM_MODEL = os.getenv("LLM_MODEL", "gpt-4o-mini")

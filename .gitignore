@@ -1,0 +1,21 @@
+# 环境与密钥
+.env
+.venv/
+
+# 数据
+backend/data/
+
+# Node
+frontend/node_modules/
+frontend/dist/
+e2e/node_modules/
+e2e/playwright-report/
+e2e/test-results/
+
+# Agent 计划等本地工件
+.hermes/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/

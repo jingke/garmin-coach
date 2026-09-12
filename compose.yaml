@@ -1,0 +1,27 @@
+# Garmin Coach 部署编排（podman compose / docker compose 通用）
+# 日常开发请用 ./dev.sh；这个文件用于部署和演示
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    # 直接复用本地的 backend/.env（Garmin 账号、LLM key）
+    env_file: backend/.env
+    volumes:
+      - garmin-data:/data      # SQLite 数据库
+      - garmin-tokens:/tokens  # Garmin OAuth token（登录一次长期有效）
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    ports:
+      - "8080:80"   # 访问 http://localhost:8080（避开 dev 用的 5173）
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  garmin-data:
+  garmin-tokens:

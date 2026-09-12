@@ -1,0 +1,21 @@
+// 统一 API 入口。将来移动端复用同一套 REST 接口，
+// 只需把 base 换成部署后的地址。
+const BASE = import.meta.env.VITE_API_BASE || ''
+
+async function request(path, options = {}) {
+  const res = await fetch(`${BASE}${path}`, options)
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    throw new Error(body.detail || `请求失败: ${res.status}`)
+  }
+  return res.json()
+}
+
+export const api = {
+  health: () => request('/api/health'),
+  sync: () => request('/api/sync', { method: 'POST' }),
+  activities: (limit = 50) => request(`/api/activities?limit=${limit}`),
+  daily: (days = 14) => request(`/api/daily?days=${days}`),
+  summary: () => request('/api/analysis/summary'),
+  advice: () => request('/api/coach/advice', { method: 'POST' }),
+}

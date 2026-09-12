@@ -1,0 +1,22 @@
+# 后端镜像：FastAPI + garminconnect
+# 基础镜像走国内加速（docker.m.daocloud.io 前缀 = docker.io 官方镜像）
+FROM docker.m.daocloud.io/library/python:3.14-slim
+
+WORKDIR /app
+
+# pip 走清华镜像
+ENV PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple \
+    PIP_NO_CACHE_DIR=1 \
+    PYTHONUNBUFFERED=1
+
+COPY backend/requirements.txt .
+RUN pip install -r requirements.txt
+
+COPY backend/app ./app
+
+# 数据库和 Garmin token 通过卷持久化（见 compose.yaml）
+ENV GARMIN_COACH_DATA=/data \
+    GARMIN_TOKEN_DIR=/tokens
+
+EXPOSE 8000
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
