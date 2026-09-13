@@ -21,3 +21,5 @@ GARMIN_TOKEN_DIR = Path(
 LLM_BASE_URL = os.getenv("LLM_BASE_URL", "https://api.openai.com/v1")
 LLM_API_KEY = os.getenv("LLM_API_KEY", "")
 LLM_MODEL = os.getenv("LLM_MODEL", "gpt-4o-mini")
+# 可选；留空则不在请求里发送该参数（有的模型只接受固定值，如 Kimi k3 仅允许 1）
+LLM_TEMPERATURE = os.getenv("LLM_TEMPERATURE", "")

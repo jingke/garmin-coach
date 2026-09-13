@@ -34,17 +34,19 @@ def build_user_message(summary: dict) -> str:
 def get_advice(summary: dict) -> str:
     if not is_configured():
         raise RuntimeError("未配置 LLM_API_KEY，请在 backend/.env 中填写")
+    payload = {
+        "model": config.LLM_MODEL,
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": build_user_message(summary)},
+        ],
+    }
+    if config.LLM_TEMPERATURE:
+        payload["temperature"] = float(config.LLM_TEMPERATURE)
     resp = httpx.post(
         f"{config.LLM_BASE_URL.rstrip('/')}/chat/completions",
         headers={"Authorization": f"Bearer {config.LLM_API_KEY}"},
-        json={
-            "model": config.LLM_MODEL,
-            "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": build_user_message(summary)},
-            ],
-            "temperature": 0.7,
-        },
+        json=payload,
         timeout=60,
     )
     resp.raise_for_status()

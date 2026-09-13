@@ -34,6 +34,19 @@ cd backend && ../.venv/bin/pytest
 首次使用：打开前端，点「同步 Garmin 数据」，首次登录后 token 缓存在
 `~/.garmin-coach/tokens/`，之后无需重复登录。
 
+## E2E 测试（Playwright）
+
+```bash
+cd e2e && npm install
+PLAYWRIGHT_DOWNLOAD_HOST=https://cdn.npmmirror.com/binaries/playwright npx playwright install chromium
+
+npm test            # mock 测试（不碰 Garmin，可随便跑）
+npm run test:ui     # 交互式调试
+npm run test:real   # 真实 Garmin 同步（每天 ≤ 1-2 次，需 .env 凭据 + garmin.com 走代理）
+```
+
+选择器与前端文案耦合说明：测试用 `getByRole('button', { name: '同步 Garmin 数据' })` 定位按钮，修改前端按钮文案会导致测试变红——这是特性（文案回归也能被发现）。
+
 ## 容器部署（podman / docker）
 
 日常开发用 `./dev.sh`；部署或演示用容器：
