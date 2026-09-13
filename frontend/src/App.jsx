@@ -51,6 +51,7 @@ export default function App() {
   const getAdvice = async () => {
     setLoading(true)
     setAdvice(null)
+    setMessage('')
     try {
       const r = await api.advice()
       setAdvice(r.advice)
