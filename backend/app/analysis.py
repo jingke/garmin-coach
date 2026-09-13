@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 from datetime import datetime
 
@@ -97,6 +98,11 @@ def summarize(activities: list[dict], daily: list[dict]) -> dict:
         else None
     )
 
+    runs_with_rpe = [a["rpe"] for a in activities if a.get("rpe")]
+    avg_rpe = (
+        round(sum(runs_with_rpe) / len(runs_with_rpe), 1) if runs_with_rpe else None
+    )
+
     return {
         "activity_count": len(activities),
         "total_distance_km": round(total_dist / 1000, 2),
@@ -106,4 +112,30 @@ def summarize(activities: list[dict], daily: list[dict]) -> dict:
         "pace_trend": running_pace_trend(activities),
         "avg_resting_hr": avg_rhr,
         "avg_sleep_score": avg_sleep,
+        "hr_zone_distribution": hr_zone_distribution(activities),
+        "avg_rpe": avg_rpe,
+    }
+
+
+def hr_zone_distribution(activities: list[dict]) -> dict | None:
+    """跑步类活动的心率区间时间合计（分钟）与占比，用于评估强度分布。
+
+    数据来自 Garmin 按用户心率区间设置统计的 secsInZone；无区间数据时返回 None。
+    """
+    zone_secs: dict[int, float] = defaultdict(float)
+    for a in activities:
+        if a.get("sport") not in ("running", "trail_running"):
+            continue
+        raw = a.get("hr_zones_json")
+        if not raw:
+            continue
+        for z in json.loads(raw):
+            zone_secs[z["zoneNumber"]] += z.get("secsInZone") or 0.0
+    total = sum(zone_secs.values())
+    if total <= 0:
+        return None
+    return {
+        "total_min": round(total / 60, 1),
+        "minutes": {f"Z{n}": round(zone_secs.get(n, 0.0) / 60, 1) for n in range(1, 6)},
+        "pct": {f"Z{n}": round(zone_secs.get(n, 0.0) / total * 100, 1) for n in range(1, 6)},
     }

@@ -44,6 +44,74 @@ def test_get_activity_returns_raw_json(tmp_path):
     assert storage.get_activity(db, 999) is None
 
 
+def _sample_detail(rpe=4.0, feel=3, zones=None):
+    return {
+        "summaryDTO": {
+            "directWorkoutRpe": rpe,
+            "directWorkoutFeel": feel,
+            "activityTrainingLoad": 120.5,
+            "trainingEffect": 3.4,
+            "anaerobicTrainingEffect": 0.0,
+            "trainingEffectLabel": "AEROBIC_BASE",
+            "averageRunCadence": 86.0,
+            "elevationGain": 55.0,
+        }
+    }
+
+
+def test_update_activity_details_and_incremental_list(tmp_path):
+    db = tmp_path / "t.db"
+    storage.init_db(db)
+    storage.upsert_activity(db, _sample_activity(act_id=1))
+    storage.upsert_activity(db, _sample_activity(act_id=2))
+
+    zones = [{"zoneNumber": 1, "secsInZone": 600.0, "zoneLowBoundary": 100}]
+    storage.update_activity_details(db, 1, _sample_detail(), zones)
+
+    # 只有活动 2 还缺明细
+    assert storage.list_activities_without_details(db, 10) == [2]
+
+    rows = {r["activity_id"]: r for r in storage.list_activities(db)}
+    assert rows[1]["rpe"] == 4.0
+    assert rows[1]["training_load"] == 120.5
+    assert rows[1]["te_label"] == "AEROBIC_BASE"
+    assert rows[1]["hr_zones_json"] is not None
+    assert rows[2]["rpe"] is None  # 未回填的保持 NULL
+
+    # get_activity 优先返回完整明细
+    detail = storage.get_activity(db, 1)
+    assert detail["summaryDTO"]["trainingEffectLabel"] == "AEROBIC_BASE"
+
+
+def test_migrate_adds_detail_columns_to_old_db(tmp_path):
+    import sqlite3
+
+    db = tmp_path / "old.db"
+    conn = sqlite3.connect(db)
+    conn.execute(
+        """
+        CREATE TABLE activities (
+            activity_id INTEGER PRIMARY KEY, start_time TEXT, name TEXT,
+            sport TEXT, distance_m REAL, duration_s REAL, avg_hr REAL,
+            max_hr REAL, calories REAL, raw_json TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute("INSERT INTO activities VALUES (1,'2026-09-01 06:30:00','x','running',1,1,1,1,1,'{}')")
+    conn.commit()
+    conn.close()
+
+    storage.init_db(db)  # 应自动补列，且幂等
+    storage.init_db(db)
+
+    conn = sqlite3.connect(db)
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(activities)")}
+    conn.close()
+    assert "rpe" in cols and "hr_zones_json" in cols and "detail_json" in cols
+    # 旧数据仍在
+    assert storage.list_activities(db)[0]["activity_id"] == 1
+
+
 def test_upsert_daily_and_meta(tmp_path):
     db = tmp_path / "t.db"
     storage.init_db(db)

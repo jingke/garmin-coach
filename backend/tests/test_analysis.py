@@ -1,4 +1,6 @@
 """analysis 层测试：周聚合、配速趋势、摘要。"""
+import json
+
 from app import analysis
 
 
@@ -45,6 +47,38 @@ def test_summarize_aggregates_totals():
     assert s["by_sport"] == {"running": 1, "cycling": 1}
     assert s["avg_resting_hr"] == 52.0
     assert s["avg_sleep_score"] == 85.0
+
+
+def test_hr_zone_distribution_sums_run_zones_only():
+    zones_long = json.dumps(
+        [
+            {"zoneNumber": 1, "secsInZone": 1200.0, "zoneLowBoundary": 100},
+            {"zoneNumber": 2, "secsInZone": 1800.0, "zoneLowBoundary": 130},
+        ]
+    )
+    zones_short = json.dumps([{"zoneNumber": 1, "secsInZone": 300.0, "zoneLowBoundary": 100}])
+    acts = [
+        {**_act(1, 5000, 1500), "sport": "running", "hr_zones_json": zones_long},
+        {**_act(2, 5000, 1500), "sport": "running", "hr_zones_json": zones_short},
+        {**_act(3, 20000, 3000), "sport": "cycling", "hr_zones_json": zones_long},
+        {**_act(4, 5000, 1500), "sport": "running", "hr_zones_json": None},
+    ]
+    dist = analysis.hr_zone_distribution(acts)
+    assert dist["total_min"] == 55.0  # (1200+1800+300)/60，骑行不计入
+    assert dist["minutes"] == {"Z1": 25.0, "Z2": 30.0, "Z3": 0.0, "Z4": 0.0, "Z5": 0.0}
+    assert dist["pct"]["Z2"] == round(1800 / 3300 * 100, 1)
+    assert analysis.hr_zone_distribution([_act(1, 1000, 300)]) is None
+
+
+def test_summarize_includes_rpe_and_zones():
+    acts = [
+        {**_act(1, 10000, 3300), "rpe": 3.0,
+         "hr_zones_json": json.dumps([{"zoneNumber": 2, "secsInZone": 3300.0}])},
+        {**_act(2, 8000, 2700), "rpe": 5.0, "hr_zones_json": None},
+    ]
+    s = analysis.summarize(acts, [])
+    assert s["avg_rpe"] == 4.0
+    assert s["hr_zone_distribution"]["minutes"]["Z2"] == 55.0
 
 
 def test_format_pace_edge_cases():
