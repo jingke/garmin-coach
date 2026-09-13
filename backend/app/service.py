@@ -8,21 +8,22 @@ from .garmin_client import get_client
 logger = logging.getLogger(__name__)
 
 
-def sync_activities(db_path, limit: int = 50) -> int:
-    client = get_client()
+def sync_activities(db_path, client=None, limit: int = 50) -> int:
+    """client 不传则自建（单独调用时用；sync_all 会传共享 client）。"""
+    client = client or get_client()
     activities = client.get_activities(0, limit)
     for a in activities:
         storage.upsert_activity(db_path, a)
     return len(activities)
 
 
-def sync_activity_details(db_path, limit: int = 50) -> dict:
+def sync_activity_details(db_path, client=None, limit: int = 50) -> dict:
     """增量回填活动明细（训练效应/RPE/心率区间）。
 
     每个活动需要 2 次 API 调用（详情 + 心率区间），所以只补缺失的，
     单次同步最多补 limit 个，避免触发 Garmin 限流。单条失败不阻塞整体。
     """
-    client = get_client()
+    client = client or get_client()
     ids = storage.list_activities_without_details(db_path, limit)
     synced, failed = 0, 0
     for aid in ids:
@@ -40,8 +41,8 @@ def sync_activity_details(db_path, limit: int = 50) -> dict:
     return {"details_synced": synced, "details_failed": failed}
 
 
-def sync_daily(db_path, days: int = 14) -> int:
-    client = get_client()
+def sync_daily(db_path, client=None, days: int = 14) -> int:
+    client = client or get_client()
     today = date.today()
     synced = 0
     for i in range(days):
@@ -58,8 +59,10 @@ def sync_daily(db_path, days: int = 14) -> int:
 
 
 def sync_all(db_path, activity_limit: int = 50, daily_days: int = 14) -> dict:
-    n_act = sync_activities(db_path, activity_limit)
-    n_detail = sync_activity_details(db_path, activity_limit)
-    n_daily = sync_daily(db_path, daily_days)
+    # 整个同步共用同一个 client，只登录/恢复一次 token
+    client = get_client()
+    n_act = sync_activities(db_path, client, activity_limit)
+    n_detail = sync_activity_details(db_path, client, activity_limit)
+    n_daily = sync_daily(db_path, client, daily_days)
     storage.set_meta(db_path, "last_sync", datetime.now().isoformat())
     return {"activities_synced": n_act, "daily_synced": n_daily, **n_detail}

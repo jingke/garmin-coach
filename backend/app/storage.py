@@ -37,8 +37,8 @@ CREATE TABLE IF NOT EXISTS meta (
 
 # 明细字段（garminconnect get_activity / get_activity_hr_in_timezones 拉取）
 ACTIVITY_DETAIL_COLUMNS = {
-    "rpe": "REAL",  # directWorkoutRpe，主观疲劳感 1-10，未评分为 NULL
-    "feel": "INTEGER",  # directWorkoutFeel，主观感受 1-5
+    "rpe": "REAL",  # directWorkoutRpe 原始值（非标准刻度），未评分为 NULL
+    "feel": "INTEGER",  # directWorkoutFeel 原始值（非标准刻度）
     "training_load": "REAL",  # activityTrainingLoad
     "aerobic_te": "REAL",  # 有氧训练效应
     "anaerobic_te": "REAL",  # 无氧训练效应
