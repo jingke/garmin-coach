@@ -35,6 +35,20 @@ CREATE TABLE IF NOT EXISTS meta (
 );
 """
 
+# 明细字段（garminconnect get_activity / get_activity_hr_in_timezones 拉取）
+ACTIVITY_DETAIL_COLUMNS = {
+    "rpe": "REAL",  # directWorkoutRpe，主观疲劳感 1-10，未评分为 NULL
+    "feel": "INTEGER",  # directWorkoutFeel，主观感受 1-5
+    "training_load": "REAL",  # activityTrainingLoad
+    "aerobic_te": "REAL",  # 有氧训练效应
+    "anaerobic_te": "REAL",  # 无氧训练效应
+    "te_label": "TEXT",  # 训练效应标签，如 AEROBIC_BASE
+    "avg_cadence": "REAL",  # 平均步频（原始值，跑步通常为步/分钟）
+    "elevation_gain": "REAL",
+    "hr_zones_json": "TEXT",  # [{zoneNumber, secsInZone, zoneLowBoundary}]
+    "detail_json": "TEXT",  # get_activity 完整原始响应
+}
+
 
 @contextmanager
 def connect(db_path: Path):
@@ -51,6 +65,15 @@ def connect(db_path: Path):
 def init_db(db_path: Path) -> None:
     with connect(db_path) as conn:
         conn.executescript(SCHEMA)
+        _migrate(conn)
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """给已存在的旧库补列（SQLite 不支持 IF NOT EXISTS，先查再 ALTER）。"""
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(activities)")}
+    for name, ddl in ACTIVITY_DETAIL_COLUMNS.items():
+        if name not in cols:
+            conn.execute(f"ALTER TABLE activities ADD COLUMN {name} {ddl}")
 
 
 def upsert_activity(db_path: Path, activity: dict) -> None:
@@ -114,12 +137,62 @@ def upsert_daily(db_path: Path, date: str, stats: dict, sleep: dict | None) -> N
         )
 
 
+def update_activity_details(
+    db_path: Path,
+    activity_id: int,
+    detail: dict,
+    hr_zones: list | None,
+) -> None:
+    """写入活动明细：训练效应、RPE、心率区间等（不覆盖列表接口已有的基础字段）。"""
+    sd = detail.get("summaryDTO") or {}
+    with connect(db_path) as conn:
+        conn.execute(
+            """
+            UPDATE activities SET
+                rpe = ?, feel = ?, training_load = ?,
+                aerobic_te = ?, anaerobic_te = ?, te_label = ?,
+                avg_cadence = ?, elevation_gain = ?,
+                hr_zones_json = ?, detail_json = ?
+            WHERE activity_id = ?
+            """,
+            (
+                sd.get("directWorkoutRpe"),
+                sd.get("directWorkoutFeel"),
+                sd.get("activityTrainingLoad"),
+                sd.get("trainingEffect"),
+                sd.get("anaerobicTrainingEffect"),
+                sd.get("trainingEffectLabel"),
+                sd.get("averageRunCadence"),
+                sd.get("elevationGain"),
+                json.dumps(hr_zones, ensure_ascii=False) if hr_zones else None,
+                json.dumps(detail, ensure_ascii=False),
+                activity_id,
+            ),
+        )
+
+
+def list_activities_without_details(db_path: Path, limit: int) -> list[int]:
+    """取还没有明细数据的活动 id（增量回填用，按时间新→旧）。"""
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT activity_id FROM activities
+            WHERE detail_json IS NULL
+            ORDER BY start_time DESC LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+    return [r["activity_id"] for r in rows]
+
+
 def list_activities(db_path: Path, limit: int = 50, offset: int = 0) -> list[dict]:
     with connect(db_path) as conn:
         rows = conn.execute(
             """
             SELECT activity_id, start_time, name, sport, distance_m,
-                   duration_s, avg_hr, max_hr, calories
+                   duration_s, avg_hr, max_hr, calories,
+                   rpe, feel, training_load, aerobic_te, anaerobic_te,
+                   te_label, avg_cadence, elevation_gain, hr_zones_json
             FROM activities ORDER BY start_time DESC LIMIT ? OFFSET ?
             """,
             (limit, offset),
@@ -130,9 +203,15 @@ def list_activities(db_path: Path, limit: int = 50, offset: int = 0) -> list[dic
 def get_activity(db_path: Path, activity_id: int) -> dict | None:
     with connect(db_path) as conn:
         row = conn.execute(
-            "SELECT raw_json FROM activities WHERE activity_id = ?", (activity_id,)
+            "SELECT raw_json, detail_json FROM activities WHERE activity_id = ?",
+            (activity_id,),
         ).fetchone()
-    return json.loads(row["raw_json"]) if row else None
+    if not row:
+        return None
+    # 优先返回完整明细（含心率区间、训练效应等），没有则退回列表接口的原始数据
+    if row["detail_json"]:
+        return json.loads(row["detail_json"])
+    return json.loads(row["raw_json"])
 
 
 def list_daily(db_path: Path, days: int = 14) -> list[dict]:
