@@ -11,8 +11,9 @@ function formatDuration(seconds) {
 function formatPace(distanceM, durationS) {
   if (!distanceM || !durationS) return '-'
   const pace = durationS / (distanceM / 1000)
-  const m = Math.floor(pace / 60)
-  const s = Math.round(pace % 60)
+  const total = Math.round(pace)
+  const m = Math.floor(total / 60)
+  const s = total % 60
   return `${m}'${String(s).padStart(2, '0')}"`
 }
 
