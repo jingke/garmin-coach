@@ -127,3 +127,32 @@ def test_upsert_daily_and_meta(tmp_path):
 
     storage.set_meta(db, "last_sync", "2026-09-07T10:00:00")
     assert storage.get_meta(db, "last_sync") == "2026-09-07T10:00:00"
+
+
+def test_advice_upsert_and_get(tmp_path):
+    db = tmp_path / "t.db"
+    storage.init_db(db)
+    summary = {"activity_count": 5, "total_distance_km": 32.0}
+    storage.save_advice(db, "2026-09-13", summary, "建议内容 A")
+    # 同一天再次保存应覆盖
+    storage.save_advice(db, "2026-09-13", summary, "建议内容 B")
+
+    row = storage.get_advice(db, "2026-09-13")
+    assert row is not None
+    assert row["date"] == "2026-09-13"
+    assert row["content"] == "建议内容 B"  # 被覆盖
+    assert row["summary"] == summary
+    assert row["created_at"] is not None
+
+    assert storage.get_advice(db, "2026-09-14") is None  # 不存在返回 None
+
+
+def test_list_advice_dates(tmp_path):
+    db = tmp_path / "t.db"
+    storage.init_db(db)
+    storage.save_advice(db, "2026-09-01", {}, "a")
+    storage.save_advice(db, "2026-09-13", {}, "b")
+    storage.save_advice(db, "2026-08-30", {}, "c")  # 不在 9 月
+
+    dates = storage.list_advice_dates(db, "2026-09")
+    assert sorted(dates) == ["2026-09-01", "2026-09-13"]

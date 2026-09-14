@@ -33,6 +33,13 @@ CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT
 );
+
+CREATE TABLE IF NOT EXISTS advice (
+    date         TEXT PRIMARY KEY,
+    summary_json TEXT NOT NULL,
+    content      TEXT NOT NULL,
+    created_at   TEXT NOT NULL
+);
 """
 
 # 明细字段（garminconnect get_activity / get_activity_hr_in_timezones 拉取）
@@ -239,3 +246,47 @@ def get_meta(db_path: Path, key: str) -> str | None:
     with connect(db_path) as conn:
         row = conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
     return row["value"] if row else None
+
+
+def save_advice(db_path: Path, date: str, summary: dict, content: str) -> None:
+    """按日期 upsert 一条 AI 建议（同一天覆盖旧内容）。"""
+    from datetime import datetime
+    with connect(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO advice (date, summary_json, content, created_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(date) DO UPDATE SET
+                summary_json = excluded.summary_json,
+                content = excluded.content,
+                created_at = excluded.created_at
+            """,
+            (date, json.dumps(summary, ensure_ascii=False), content, datetime.now().isoformat()),
+        )
+
+
+def get_advice(db_path: Path, date: str) -> dict | None:
+    """取某天的建议，返回 {date, summary, content, created_at} 或 None。"""
+    with connect(db_path) as conn:
+        row = conn.execute(
+            "SELECT date, summary_json, content, created_at FROM advice WHERE date = ?",
+            (date,),
+        ).fetchone()
+    if not row:
+        return None
+    return {
+        "date": row["date"],
+        "summary": json.loads(row["summary_json"]),
+        "content": row["content"],
+        "created_at": row["created_at"],
+    }
+
+
+def list_advice_dates(db_path: Path, month: str) -> list[str]:
+    """返回指定月份（YYYY-MM）有建议的日期列表，升序。"""
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            "SELECT date FROM advice WHERE date LIKE ? ORDER BY date",
+            (f"{month}%",),
+        ).fetchall()
+    return [r["date"] for r in rows]
