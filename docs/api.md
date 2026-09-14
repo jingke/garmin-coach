@@ -107,10 +107,31 @@ Query 参数：`days`（默认 14，最大 90）
 
 ### POST /api/coach/advice
 生成 AI 训练建议（需要后端配置 LLM_API_KEY）。
+**缓存优先**：当天已有建议时直接返回缓存，不调用 LLM。
 
 响应：
 ```json
-{ "summary": { "...": "同 analysis/summary" }, "advice": "近两周跑量稳步上升……" }
+{ "date": "2026-09-15", "summary": { "...": "同 analysis/summary" }, "advice": "近两周跑量稳步上升……", "cached": false }
+```
+`cached: true` 表示返回的是当天已有缓存，未调用 LLM。
+
+### POST /api/coach/advice/regenerate
+强制重新生成当天建议（覆盖缓存）。响应格式同上，`cached` 始终为 false。
+
+### GET /api/coach/advice?date=YYYY-MM-DD
+取指定日期的 AI 建议。404：该日期暂无建议。
+
+响应：
+```json
+{ "date": "2026-09-13", "summary": {...}, "advice": "...", "cached": true }
+```
+
+### GET /api/coach/advice/calendar?month=YYYY-MM
+返回指定月份有 AI 建议的日期列表（用于日历标记）。
+
+响应：
+```json
+{ "month": "2026-09", "dates": ["2026-09-13", "2026-09-22"] }
 ```
 
 ## 错误格式
