@@ -2,6 +2,8 @@
 
 本地开发：uvicorn app.main:app --reload --port 8000
 """
+from datetime import date as date_cls
+
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -69,6 +71,12 @@ def analysis_summary():
 
 @app.post("/api/coach/advice")
 def coach_advice():
+    """生成 AI 建议。当天已有缓存则直接返回，不调用 LLM。"""
+    today = date_cls.today().isoformat()
+    cached = storage.get_advice(DB, today)
+    if cached:
+        return {"date": today, "summary": cached["summary"], "advice": cached["content"], "cached": True}
+
     acts = storage.list_activities(DB, limit=200)
     daily_rows = storage.list_daily(DB, days=30)
     if not acts and not daily_rows:
@@ -80,4 +88,40 @@ def coach_advice():
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"LLM 调用失败: {e}")
-    return {"summary": summary, "advice": advice}
+    storage.save_advice(DB, today, summary, advice)
+    return {"date": today, "summary": summary, "advice": advice, "cached": False}
+
+
+@app.post("/api/coach/advice/regenerate")
+def coach_advice_regenerate():
+    """强制重新生成当天建议（覆盖缓存）。"""
+    today = date_cls.today().isoformat()
+    acts = storage.list_activities(DB, limit=200)
+    daily_rows = storage.list_daily(DB, days=30)
+    if not acts and not daily_rows:
+        raise HTTPException(status_code=400, detail="还没有数据，请先 POST /api/sync")
+    summary = analysis.summarize(acts, daily_rows)
+    try:
+        advice = coach.get_advice(summary)
+    except RuntimeError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"LLM 调用失败: {e}")
+    storage.save_advice(DB, today, summary, advice)
+    return {"date": today, "summary": summary, "advice": advice, "cached": False}
+
+
+@app.get("/api/coach/advice")
+def get_advice_by_date(date: str):
+    """取指定日期的 AI 建议。"""
+    row = storage.get_advice(DB, date)
+    if not row:
+        raise HTTPException(status_code=404, detail="该日期暂无 AI 建议")
+    return {"date": row["date"], "summary": row["summary"], "advice": row["content"], "cached": True}
+
+
+@app.get("/api/coach/advice/calendar")
+def advice_calendar(month: str):
+    """返回指定月份（YYYY-MM）有 AI 建议的日期列表。"""
+    dates = storage.list_advice_dates(DB, month)
+    return {"month": month, "dates": dates}
