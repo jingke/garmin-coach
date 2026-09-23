@@ -188,14 +188,21 @@ function CalendarView() {
   })
   const [adviceDates, setAdviceDates] = useState([])
   const [selected, setSelected] = useState(null)
-  const [detail, setDetail] = useState(null)
+  const [adviceMap, setAdviceMap] = useState({}) // date -> { date, advice, summary, updated_at }
+  const [popup, setPopup] = useState(null) // 悬浮卡片 { date, advice, summary, updated_at }
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState('')
 
   const monthStr = `${cursor.year}-${String(cursor.month).padStart(2, '0')}`
 
   useEffect(() => {
-    api.adviceCalendar(monthStr).then((r) => setAdviceDates(r.dates)).catch(() => setAdviceDates([]))
+    api.adviceCalendar(monthStr).then(async (r) => {
+      setAdviceDates(r.dates)
+      const entries = await Promise.all(
+        r.dates.map((d) => api.adviceByDate(d).then((a) => [d, a]).catch(() => null))
+      )
+      setAdviceMap(Object.fromEntries(entries.filter(Boolean)))
+    }).catch(() => { setAdviceDates([]); setAdviceMap({}) })
   }, [monthStr])
 
   const shiftMonth = (delta) => {
@@ -205,15 +212,18 @@ function CalendarView() {
     if (m > 12) { m = 1; y += 1 }
     setCursor({ year: y, month: m })
     setSelected(null)
-    setDetail(null)
+    setPopup(null)
+  }
+
+  const showPopup = (dateStr, el) => {
+    const rec = adviceMap[dateStr]
+    if (!rec) return
+    setPopup(rec)
   }
 
   const selectDate = (dateStr) => {
     setSelected(dateStr)
-    setDetail(null)
-    if (adviceDates.includes(dateStr)) {
-      api.adviceByDate(dateStr).then(setDetail).catch((e) => setMessage(e.message))
-    }
+    showPopup(dateStr)
   }
 
   const generateAdvice = async () => {
@@ -223,8 +233,8 @@ function CalendarView() {
       const r = await api.advice()
       const today = new Date().toISOString().slice(0, 10)
       setAdviceDates((prev) => (prev.includes(today) ? prev : [...prev, today]))
+      setAdviceMap((prev) => ({ ...prev, [today]: { date: today, advice: r.advice, summary: r.summary, updated_at: r.updated_at } }))
       setSelected(today)
-      setDetail({ date: today, advice: r.advice, summary: r.summary, updated_at: r.updated_at })
       setMessage('已生成并保存建议（同一天重复生成会覆盖旧记录）')
     } catch (e) {
       setMessage(e.message)
@@ -264,9 +274,9 @@ function CalendarView() {
 
       {message && <div className="mb-4 p-3 rounded-lg bg-slate-800 text-sm">{message}</div>}
 
-      <div className="flex gap-6">
+      <div>
         {/* 日历网格 */}
-        <div className="flex-1">
+        <div onMouseLeave={() => setPopup(null)}>
           <div className="grid grid-cols-[2.25rem_repeat(7,1fr)] gap-1.5 mb-1.5">
             <div />
             {weekdays.map((w) => (
@@ -288,6 +298,7 @@ function CalendarView() {
                     <button
                       key={i}
                       onClick={() => selectDate(dateStr)}
+                      onMouseEnter={() => hasAdvice && showPopup(dateStr)}
                       className={`aspect-square rounded-lg flex flex-col items-center justify-center text-sm border transition-colors ${
                         isSelected
                           ? 'bg-emerald-600 border-emerald-500 text-white'
@@ -305,29 +316,21 @@ function CalendarView() {
             )
           })}
         </div>
-
-        {/* 详情面板 */}
-        <div className="w-80 shrink-0">
-          {detail ? (
-            <div className="p-5 rounded-xl bg-emerald-950 border border-emerald-800">
-              <div className="text-xs text-emerald-400 mb-2">
-                {detail.date}
-                {detail.updated_at && <span className="text-emerald-600"> · 更新于 {detail.updated_at}</span>}
-              </div>
-              <h3 className="font-semibold mb-3">AI 教练建议</h3>
-              <p className="whitespace-pre-wrap text-sm leading-relaxed">{detail.advice}</p>
-            </div>
-          ) : selected ? (
-            <div className="p-5 rounded-xl bg-slate-900 border border-slate-800 text-sm text-slate-500">
-              {selected} 暂无 AI 建议
-            </div>
-          ) : (
-            <div className="p-5 rounded-xl bg-slate-900 border border-slate-800 text-sm text-slate-500">
-              点击日历上有绿点的日期查看建议
-            </div>
-          )}
-        </div>
       </div>
+
+      {/* AI 建议悬浮卡片 */}
+      {popup && (
+        <div
+          key={popup.date}
+          className="advice-popup-in fixed z-50 top-24 right-4 sm:right-8 w-80 max-h-[60vh] overflow-y-auto p-4 rounded-xl bg-emerald-950 border border-emerald-800 shadow-2xl pointer-events-none"
+        >
+          <div className="text-xs text-emerald-400 mb-2">
+            {popup.date}
+            {popup.updated_at && <span className="text-emerald-600"> · 更新于 {popup.updated_at}</span>}
+          </div>
+          <p className="whitespace-pre-wrap text-sm leading-relaxed">{popup.advice}</p>
+        </div>
+      )}
     </>
   )
 }
