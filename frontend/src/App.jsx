@@ -322,7 +322,7 @@ function CalendarView() {
           <div
             key={popup.date}
             onMouseLeave={() => setPopup(null)}
-            className="advice-popup-in fixed z-50 left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-4/5 max-w-3xl max-h-[70vh] overflow-y-auto p-6 rounded-xl bg-emerald-950/95 backdrop-blur-sm border border-emerald-800 shadow-2xl"
+            className="advice-popup-in fixed z-50 left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-4/5 max-w-3xl max-h-[70vh] overflow-y-auto overscroll-contain p-6 rounded-xl bg-emerald-950/95 backdrop-blur-sm border border-emerald-800 shadow-2xl"
           >
             <div className="text-xs text-emerald-400 mb-3">
               {popup.date}
