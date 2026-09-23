@@ -17,6 +17,15 @@ function formatPace(distanceM, durationS) {
   return `${m}'${String(s).padStart(2, '0')}"`
 }
 
+// ISO 8601 周数（周四落在哪一年即算哪一年的第几周）
+function isoWeek(date) {
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()))
+  const day = d.getUTCDay() || 7
+  d.setUTCDate(d.getUTCDate() + 4 - day)
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1))
+  return Math.ceil((((d - yearStart) / 86400000) + 1) / 7)
+}
+
 export default function App() {
   const [tab, setTab] = useState('dashboard') // 'dashboard' | 'calendar'
   return (
@@ -232,6 +241,8 @@ function CalendarView() {
   for (let i = 0; i < startWeekday; i++) cells.push(null)
   for (let d = 1; d <= daysInMonth; d++) cells.push(d)
   while (cells.length % 7 !== 0) cells.push(null)
+  const weeks = []
+  for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7))
 
   const weekdays = ['日', '一', '二', '三', '四', '五', '六']
 
@@ -256,35 +267,43 @@ function CalendarView() {
       <div className="flex gap-6">
         {/* 日历网格 */}
         <div className="flex-1">
-          <div className="grid grid-cols-7 gap-1.5 mb-1.5">
+          <div className="grid grid-cols-[2.25rem_repeat(7,1fr)] gap-1.5 mb-1.5">
+            <div />
             {weekdays.map((w) => (
               <div key={w} className="text-center text-xs text-slate-500 font-semibold py-1">{w}</div>
             ))}
           </div>
-          <div className="grid grid-cols-7 gap-1.5">
-            {cells.map((d, i) => {
-              if (!d) return <div key={i} className="aspect-square" />
-              const dateStr = `${cursor.year}-${String(cursor.month).padStart(2, '0')}-${String(d).padStart(2, '0')}`
-              const hasAdvice = adviceDates.includes(dateStr)
-              const isSelected = selected === dateStr
-              return (
-                <button
-                  key={i}
-                  onClick={() => selectDate(dateStr)}
-                  className={`aspect-square rounded-lg flex flex-col items-center justify-center text-sm border transition-colors ${
-                    isSelected
-                      ? 'bg-emerald-600 border-emerald-500 text-white'
-                      : hasAdvice
-                      ? 'bg-emerald-900/40 border-emerald-700 hover:bg-emerald-800/60'
-                      : 'bg-slate-900 border-slate-800 hover:bg-slate-800'
-                  }`}
-                >
-                  <span>{d}</span>
-                  {hasAdvice && <span className={`w-1.5 h-1.5 rounded-full mt-1 ${isSelected ? 'bg-white' : 'bg-emerald-400'}`} />}
-                </button>
-              )
-            })}
-          </div>
+          {weeks.map((week, wi) => {
+            const firstDom = week.find((d) => d !== null)
+            const weekNum = firstDom ? isoWeek(new Date(cursor.year, cursor.month - 1, firstDom)) : null
+            return (
+              <div key={wi} className="grid grid-cols-[2.25rem_repeat(7,1fr)] gap-1.5 mb-1.5 last:mb-0">
+                <div className="flex items-center justify-center text-xs text-slate-500">{weekNum ? `W${weekNum}` : ''}</div>
+                {week.map((d, i) => {
+                  if (!d) return <div key={i} className="aspect-square" />
+                  const dateStr = `${cursor.year}-${String(cursor.month).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+                  const hasAdvice = adviceDates.includes(dateStr)
+                  const isSelected = selected === dateStr
+                  return (
+                    <button
+                      key={i}
+                      onClick={() => selectDate(dateStr)}
+                      className={`aspect-square rounded-lg flex flex-col items-center justify-center text-sm border transition-colors ${
+                        isSelected
+                          ? 'bg-emerald-600 border-emerald-500 text-white'
+                          : hasAdvice
+                          ? 'bg-emerald-900/40 border-emerald-700 hover:bg-emerald-800/60'
+                          : 'bg-slate-900 border-slate-800 hover:bg-slate-800'
+                      }`}
+                    >
+                      <span>{d}</span>
+                      {hasAdvice && <span className={`w-1.5 h-1.5 rounded-full mt-1 ${isSelected ? 'bg-white' : 'bg-emerald-400'}`} />}
+                    </button>
+                  )
+                })}
+              </div>
+            )
+          })}
         </div>
 
         {/* 详情面板 */}
