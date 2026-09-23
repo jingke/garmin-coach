@@ -274,9 +274,9 @@ function CalendarView() {
 
       {message && <div className="mb-4 p-3 rounded-lg bg-slate-800 text-sm">{message}</div>}
 
-      <div>
+      <div onMouseLeave={() => setPopup(null)}>
         {/* 日历网格 */}
-        <div onMouseLeave={() => setPopup(null)}>
+        <div>
           <div className="grid grid-cols-[2.25rem_repeat(7,1fr)] gap-1.5 mb-1.5">
             <div />
             {weekdays.map((w) => (
@@ -316,21 +316,21 @@ function CalendarView() {
             )
           })}
         </div>
-      </div>
 
-      {/* AI 建议悬浮卡片 */}
-      {popup && (
-        <div
-          key={popup.date}
-          className="advice-popup-in fixed z-50 left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-4/5 max-w-3xl max-h-[70vh] overflow-y-auto p-6 rounded-xl bg-emerald-950/95 backdrop-blur-sm border border-emerald-800 shadow-2xl pointer-events-none"
-        >
-          <div className="text-xs text-emerald-400 mb-3">
-            {popup.date}
-            {popup.updated_at && <span className="text-emerald-600"> · 更新于 {popup.updated_at}</span>}
+        {/* AI 建议悬浮卡片 */}
+        {popup && (
+          <div
+            key={popup.date}
+            className="advice-popup-in fixed z-50 left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-4/5 max-w-3xl max-h-[70vh] overflow-y-auto p-6 rounded-xl bg-emerald-950/95 backdrop-blur-sm border border-emerald-800 shadow-2xl"
+          >
+            <div className="text-xs text-emerald-400 mb-3">
+              {popup.date}
+              {popup.updated_at && <span className="text-emerald-600"> · 更新于 {popup.updated_at}</span>}
+            </div>
+            <p className="whitespace-pre-wrap text-base leading-relaxed">{popup.advice}</p>
           </div>
-          <p className="whitespace-pre-wrap text-base leading-relaxed">{popup.advice}</p>
-        </div>
-      )}
+        )}
+      </div>
     </>
   )
 }
