@@ -322,13 +322,13 @@ function CalendarView() {
       {popup && (
         <div
           key={popup.date}
-          className="advice-popup-in fixed z-50 top-24 right-4 sm:right-8 w-80 max-h-[60vh] overflow-y-auto p-4 rounded-xl bg-emerald-950 border border-emerald-800 shadow-2xl pointer-events-none"
+          className="advice-popup-in fixed z-50 left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-4/5 max-w-3xl max-h-[70vh] overflow-y-auto p-6 rounded-xl bg-emerald-950/95 backdrop-blur-sm border border-emerald-800 shadow-2xl pointer-events-none"
         >
-          <div className="text-xs text-emerald-400 mb-2">
+          <div className="text-xs text-emerald-400 mb-3">
             {popup.date}
             {popup.updated_at && <span className="text-emerald-600"> · 更新于 {popup.updated_at}</span>}
           </div>
-          <p className="whitespace-pre-wrap text-sm leading-relaxed">{popup.advice}</p>
+          <p className="whitespace-pre-wrap text-base leading-relaxed">{popup.advice}</p>
         </div>
       )}
     </>
