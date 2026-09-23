@@ -85,7 +85,6 @@ function Dashboard() {
       const r = await api.advice()
       setAdvice(r.advice)
       setAdviceDate(r.date)
-      if (r.cached) setMessage('已返回今天的缓存建议（未调用 LLM）')
     } catch (e) {
       setMessage(e.message)
     } finally {
@@ -208,25 +207,22 @@ function CalendarView() {
     }
   }
 
-  const generateAdvice = async (force = false) => {
+  const generateAdvice = async () => {
     setLoading(true)
     setMessage('')
     try {
-      const r = force ? await api.adviceRegenerate() : await api.advice()
+      const r = await api.advice()
       const today = new Date().toISOString().slice(0, 10)
       setAdviceDates((prev) => (prev.includes(today) ? prev : [...prev, today]))
       setSelected(today)
-      setDetail({ date: today, advice: r.advice, summary: r.summary })
-      setMessage(force ? '已重新生成并覆盖当天建议' : (r.cached ? '已返回今天的缓存建议' : '已生成并保存新建议'))
+      setDetail({ date: today, advice: r.advice, summary: r.summary, updated_at: r.updated_at })
+      setMessage('已生成并保存建议（同一天重复生成会覆盖旧记录）')
     } catch (e) {
       setMessage(e.message)
     } finally {
       setLoading(false)
     }
   }
-
-  const today = new Date().toISOString().slice(0, 10)
-  const hasToday = adviceDates.includes(today)
 
   // 构建月历网格
   const firstDay = new Date(cursor.year, cursor.month - 1, 1)
@@ -248,16 +244,10 @@ function CalendarView() {
           <button onClick={() => shiftMonth(1)} className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700">下月 ›</button>
         </div>
         <div className="flex gap-2">
-          <button onClick={() => generateAdvice(false)} disabled={loading}
+          <button onClick={generateAdvice} disabled={loading}
             className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50">
             生成建议
           </button>
-          {hasToday && (
-            <button onClick={() => generateAdvice(true)} disabled={loading}
-              className="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-50">
-              重新生成
-            </button>
-          )}
         </div>
       </div>
 
@@ -301,7 +291,10 @@ function CalendarView() {
         <div className="w-80 shrink-0">
           {detail ? (
             <div className="p-5 rounded-xl bg-emerald-950 border border-emerald-800">
-              <div className="text-xs text-emerald-400 mb-2">{detail.date}</div>
+              <div className="text-xs text-emerald-400 mb-2">
+                {detail.date}
+                {detail.updated_at && <span className="text-emerald-600"> · 更新于 {detail.updated_at}</span>}
+              </div>
               <h3 className="font-semibold mb-3">AI 教练建议</h3>
               <p className="whitespace-pre-wrap text-sm leading-relaxed">{detail.advice}</p>
             </div>

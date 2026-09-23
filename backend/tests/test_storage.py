@@ -134,6 +134,7 @@ def test_advice_upsert_and_get(tmp_path):
     storage.init_db(db)
     summary = {"activity_count": 5, "total_distance_km": 32.0}
     storage.save_advice(db, "2026-09-13", summary, "建议内容 A")
+    first = storage.get_advice(db, "2026-09-13")
     # 同一天再次保存应覆盖
     storage.save_advice(db, "2026-09-13", summary, "建议内容 B")
 
@@ -143,8 +144,36 @@ def test_advice_upsert_and_get(tmp_path):
     assert row["content"] == "建议内容 B"  # 被覆盖
     assert row["summary"] == summary
     assert row["created_at"] is not None
+    assert row["created_at"] == first["created_at"]  # 首次生成时间保留
+    assert row["updated_at"] is not None
+    assert row["updated_at"] >= first["updated_at"]  # 覆盖时间刷新
 
     assert storage.get_advice(db, "2026-09-14") is None  # 不存在返回 None
+
+
+def test_migrate_backfills_advice_updated_at(tmp_path):
+    import sqlite3
+
+    db = tmp_path / "old.db"
+    conn = sqlite3.connect(db)
+    conn.execute(
+        """
+        CREATE TABLE advice (
+            date TEXT PRIMARY KEY, summary_json TEXT NOT NULL,
+            content TEXT NOT NULL, created_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        "INSERT INTO advice VALUES ('2026-09-15', '{}', 'x', '2026-09-15T08:00:00')"
+    )
+    conn.commit()
+    conn.close()
+
+    storage.init_db(db)  # 应补列并把旧记录回填
+
+    row = storage.get_advice(db, "2026-09-15")
+    assert row["updated_at"] == "2026-09-15T08:00:00"
 
 
 def test_list_advice_dates(tmp_path):

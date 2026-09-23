@@ -1,4 +1,4 @@
-"""advice API 测试：缓存优先、强制刷新、按日期查询、月度列表。"""
+"""advice API 测试：总是重新生成、按日期覆盖、按日期查询、月度列表。"""
 import tempfile
 from datetime import date
 from pathlib import Path
@@ -26,36 +26,22 @@ def _clean_advice():
     yield
 
 
-def test_advice_creates_and_caches():
-    """首次调用生成并存档，第二次返回缓存不调 LLM。"""
-    with patch("app.main.coach.get_advice", return_value="建议内容") as mock_llm, \
+def test_advice_always_regenerates_and_overwrites():
+    """每次调用都走 LLM 生成新建议；当天已有存档则覆盖。"""
+    with patch("app.main.coach.get_advice", side_effect=["建议 v1", "建议 v2"]) as mock_llm, \
          patch("app.main.analysis.summarize", return_value={"activity_count": 1}), \
          patch("app.main.storage.list_activities", return_value=[{"activity_id": 1}]), \
          patch("app.main.storage.list_daily", return_value=[{"date": "2026-09-15"}]):
         r1 = client.post("/api/coach/advice")
         assert r1.status_code == 200
-        assert r1.json()["cached"] is False
-        assert r1.json()["advice"] == "建议内容"
+        assert r1.json()["advice"] == "建议 v1"
+        assert r1.json()["updated_at"]
         assert mock_llm.call_count == 1
 
-        # 第二次：应返回缓存，LLM 不再被调用
+        # 第二次：仍调 LLM 生成新内容并覆盖当天存档
         r2 = client.post("/api/coach/advice")
         assert r2.status_code == 200
-        assert r2.json()["cached"] is True
-        assert r2.json()["advice"] == "建议内容"
-        assert mock_llm.call_count == 1  # 没增加
-
-
-def test_advice_regenerate_overwrites():
-    with patch("app.main.coach.get_advice", side_effect=["旧", "新"]) as mock_llm, \
-         patch("app.main.analysis.summarize", return_value={"activity_count": 1}), \
-         patch("app.main.storage.list_activities", return_value=[{"activity_id": 1}]), \
-         patch("app.main.storage.list_daily", return_value=[{"date": "2026-09-15"}]):
-        client.post("/api/coach/advice")  # 生成"旧"
-        r = client.post("/api/coach/advice/regenerate")
-        assert r.status_code == 200
-        assert r.json()["cached"] is False
-        assert r.json()["advice"] == "新"
+        assert r2.json()["advice"] == "建议 v2"
         assert mock_llm.call_count == 2
 
 
@@ -74,6 +60,7 @@ def test_get_advice_by_date():
         r = client.get("/api/coach/advice", params={"date": today})
         assert r.status_code == 200
         assert r.json()["advice"] == "X"
+        assert r.json()["updated_at"]
 
 
 def test_calendar_dates():

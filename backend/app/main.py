@@ -71,30 +71,11 @@ def analysis_summary():
 
 @app.post("/api/coach/advice")
 def coach_advice():
-    """生成 AI 建议。当天已有缓存则直接返回，不调用 LLM。"""
-    today = date_cls.today().isoformat()
-    cached = storage.get_advice(DB, today)
-    if cached:
-        return {"date": today, "summary": cached["summary"], "advice": cached["content"], "cached": True}
+    """生成 AI 建议：总是调 LLM 生成新建议并按日期存档（当天已有则覆盖）。
 
-    acts = storage.list_activities(DB, limit=200)
-    daily_rows = storage.list_daily(DB, days=30)
-    if not acts and not daily_rows:
-        raise HTTPException(status_code=400, detail="还没有数据，请先 POST /api/sync")
-    summary = analysis.summarize(acts, daily_rows)
-    try:
-        advice = coach.get_advice(summary)
-    except RuntimeError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"LLM 调用失败: {e}")
-    storage.save_advice(DB, today, summary, advice)
-    return {"date": today, "summary": summary, "advice": advice, "cached": False}
-
-
-@app.post("/api/coach/advice/regenerate")
-def coach_advice_regenerate():
-    """强制重新生成当天建议（覆盖缓存）。"""
+    每次点击都拿到基于最新数据的分析；created_at 保留首次生成时间，
+    updated_at 记录最近一次生成。历史可通过 GET /api/coach/advice?date= 与日历视图检索。
+    """
     today = date_cls.today().isoformat()
     acts = storage.list_activities(DB, limit=200)
     daily_rows = storage.list_daily(DB, days=30)
@@ -108,7 +89,8 @@ def coach_advice_regenerate():
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"LLM 调用失败: {e}")
     storage.save_advice(DB, today, summary, advice)
-    return {"date": today, "summary": summary, "advice": advice, "cached": False}
+    row = storage.get_advice(DB, today)
+    return {"date": today, "summary": summary, "advice": advice, "updated_at": row["updated_at"]}
 
 
 @app.get("/api/coach/advice")
@@ -117,7 +99,12 @@ def get_advice_by_date(date: str):
     row = storage.get_advice(DB, date)
     if not row:
         raise HTTPException(status_code=404, detail="该日期暂无 AI 建议")
-    return {"date": row["date"], "summary": row["summary"], "advice": row["content"], "cached": True}
+    return {
+        "date": row["date"],
+        "summary": row["summary"],
+        "advice": row["content"],
+        "updated_at": row["updated_at"],
+    }
 
 
 @app.get("/api/coach/advice/calendar")
