@@ -1,1 +1,8 @@
 @import "tailwindcss";
+
+/* AI 建议悬浮卡片淡入 */
+@keyframes advice-popup-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.advice-popup-in { animation: advice-popup-in 0.15s ease-out; }

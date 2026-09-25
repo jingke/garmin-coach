@@ -18,4 +18,6 @@ export const api = {
   daily: (days = 14) => request(`/api/daily?days=${days}`),
   summary: () => request('/api/analysis/summary'),
   advice: () => request('/api/coach/advice', { method: 'POST' }),
+  adviceByDate: (date) => request(`/api/coach/advice?date=${date}`),
+  adviceCalendar: (month) => request(`/api/coach/advice/calendar?month=${month}`),
 }

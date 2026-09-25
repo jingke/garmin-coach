@@ -107,10 +107,27 @@ Query 参数：`days`（默认 14，最大 90）
 
 ### POST /api/coach/advice
 生成 AI 训练建议（需要后端配置 LLM_API_KEY）。
+**每次重新生成**：每次调用都请求 LLM 并覆盖当天已有建议（同一天仅保留最新一条，`created_at` 保留首次生成时间，`updated_at` 为最近一次生成时间）。
 
 响应：
 ```json
-{ "summary": { "...": "同 analysis/summary" }, "advice": "近两周跑量稳步上升……" }
+{ "date": "2026-09-15", "summary": { "...": "同 analysis/summary" }, "advice": "近两周跑量稳步上升……", "updated_at": "2026-09-15 10:23:01" }
+```
+
+### GET /api/coach/advice?date=YYYY-MM-DD
+取指定日期的 AI 建议。404：该日期暂无建议。
+
+响应：
+```json
+{ "date": "2026-09-13", "summary": {...}, "advice": "...", "updated_at": "2026-09-15 10:23:01" }
+```
+
+### GET /api/coach/advice/calendar?month=YYYY-MM
+返回指定月份有 AI 建议的日期列表（用于日历标记）。
+
+响应：
+```json
+{ "month": "2026-09", "dates": ["2026-09-13", "2026-09-22"] }
 ```
 
 ## 错误格式

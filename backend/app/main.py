@@ -2,6 +2,8 @@
 
 本地开发：uvicorn app.main:app --reload --port 8000
 """
+from datetime import date as date_cls
+
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -69,6 +71,12 @@ def analysis_summary():
 
 @app.post("/api/coach/advice")
 def coach_advice():
+    """生成 AI 建议：总是调 LLM 生成新建议并按日期存档（当天已有则覆盖）。
+
+    每次点击都拿到基于最新数据的分析；created_at 保留首次生成时间，
+    updated_at 记录最近一次生成。历史可通过 GET /api/coach/advice?date= 与日历视图检索。
+    """
+    today = date_cls.today().isoformat()
     acts = storage.list_activities(DB, limit=200)
     daily_rows = storage.list_daily(DB, days=30)
     if not acts and not daily_rows:
@@ -80,4 +88,27 @@ def coach_advice():
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"LLM 调用失败: {e}")
-    return {"summary": summary, "advice": advice}
+    storage.save_advice(DB, today, summary, advice)
+    row = storage.get_advice(DB, today)
+    return {"date": today, "summary": summary, "advice": advice, "updated_at": row["updated_at"]}
+
+
+@app.get("/api/coach/advice")
+def get_advice_by_date(date: str):
+    """取指定日期的 AI 建议。"""
+    row = storage.get_advice(DB, date)
+    if not row:
+        raise HTTPException(status_code=404, detail="该日期暂无 AI 建议")
+    return {
+        "date": row["date"],
+        "summary": row["summary"],
+        "advice": row["content"],
+        "updated_at": row["updated_at"],
+    }
+
+
+@app.get("/api/coach/advice/calendar")
+def advice_calendar(month: str):
+    """返回指定月份（YYYY-MM）有 AI 建议的日期列表。"""
+    dates = storage.list_advice_dates(DB, month)
+    return {"month": month, "dates": dates}

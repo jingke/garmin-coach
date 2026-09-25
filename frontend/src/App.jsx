@@ -17,11 +17,48 @@ function formatPace(distanceM, durationS) {
   return `${m}'${String(s).padStart(2, '0')}"`
 }
 
+// ISO 8601 周数（周四落在哪一年即算哪一年的第几周）
+function isoWeek(date) {
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()))
+  const day = d.getUTCDay() || 7
+  d.setUTCDate(d.getUTCDate() + 4 - day)
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1))
+  return Math.ceil((((d - yearStart) / 86400000) + 1) / 7)
+}
+
 export default function App() {
+  const [tab, setTab] = useState('dashboard') // 'dashboard' | 'calendar'
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100 p-6 max-w-5xl mx-auto">
+      <header className="flex items-center justify-between mb-8">
+        <h1 className="text-2xl font-bold">Garmin Coach</h1>
+        <div className="flex gap-3">
+          <button
+            onClick={() => setTab('dashboard')}
+            className={`px-4 py-2 rounded-lg ${tab === 'dashboard' ? 'bg-sky-600' : 'bg-slate-800 hover:bg-slate-700'}`}
+          >
+            仪表盘
+          </button>
+          <button
+            onClick={() => setTab('calendar')}
+            className={`px-4 py-2 rounded-lg ${tab === 'calendar' ? 'bg-sky-600' : 'bg-slate-800 hover:bg-slate-700'}`}
+          >
+            建议日历
+          </button>
+        </div>
+      </header>
+      {tab === 'dashboard' ? <Dashboard /> : <CalendarView />}
+    </div>
+  )
+}
+
+/* ============ 仪表盘（原有内容） ============ */
+function Dashboard() {
   const [health, setHealth] = useState(null)
   const [activities, setActivities] = useState([])
   const [summary, setSummary] = useState(null)
   const [advice, setAdvice] = useState(null)
+  const [adviceDate, setAdviceDate] = useState(null)
   const [message, setMessage] = useState('')
   const [loading, setLoading] = useState(false)
 
@@ -56,6 +93,7 @@ export default function App() {
     try {
       const r = await api.advice()
       setAdvice(r.advice)
+      setAdviceDate(r.date)
     } catch (e) {
       setMessage(e.message)
     } finally {
@@ -64,30 +102,19 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 p-6 max-w-5xl mx-auto">
-      <header className="flex items-center justify-between mb-8">
-        <h1 className="text-2xl font-bold">Garmin Coach</h1>
-        <div className="flex gap-3">
-          <button
-            onClick={doSync}
-            disabled={loading}
-            className="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50"
-          >
-            同步 Garmin 数据
-          </button>
-          <button
-            onClick={getAdvice}
-            disabled={loading}
-            className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50"
-          >
-            AI 训练建议
-          </button>
-        </div>
-      </header>
+    <>
+      <div className="mb-6 flex gap-3">
+        <button onClick={doSync} disabled={loading}
+          className="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50">
+          同步 Garmin 数据
+        </button>
+        <button onClick={getAdvice} disabled={loading}
+          className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50">
+          AI 训练建议
+        </button>
+      </div>
 
-      {message && (
-        <div className="mb-6 p-3 rounded-lg bg-slate-800 text-sm">{message}</div>
-      )}
+      {message && <div className="mb-6 p-3 rounded-lg bg-slate-800 text-sm">{message}</div>}
 
       {health && (
         <p className="mb-6 text-sm text-slate-400">
@@ -107,8 +134,11 @@ export default function App() {
 
       {advice && (
         <section className="mb-8 p-5 rounded-xl bg-emerald-950 border border-emerald-800">
-          <h2 className="font-semibold mb-3">AI 教练建议</h2>
+          <h2 className="font-semibold mb-3">AI 教练建议{adviceDate ? ` · ${adviceDate}` : ''}</h2>
           <p className="whitespace-pre-wrap text-sm leading-relaxed">{advice}</p>
+          {adviceDate && (
+            <p className="mt-3 text-xs text-emerald-400">已保存 · 可在「建议日历」中回看</p>
+          )}
         </section>
       )}
 
@@ -133,26 +163,176 @@ export default function App() {
                   <td className="p-3">{a.start_time}</td>
                   <td className="p-3">{a.name}</td>
                   <td className="p-3 text-slate-400">{a.sport}</td>
-                  <td className="p-3 text-right">
-                    {a.distance_m ? `${(a.distance_m / 1000).toFixed(2)} km` : '-'}
-                  </td>
+                  <td className="p-3 text-right">{a.distance_m ? `${(a.distance_m / 1000).toFixed(2)} km` : '-'}</td>
                   <td className="p-3 text-right">{formatDuration(a.duration_s)}</td>
                   <td className="p-3 text-right">{formatPace(a.distance_m, a.duration_s)}</td>
                   <td className="p-3 text-right">{a.avg_hr ? Math.round(a.avg_hr) : '-'}</td>
                 </tr>
               ))}
               {activities.length === 0 && (
-                <tr>
-                  <td colSpan={7} className="p-6 text-center text-slate-500">
-                    暂无数据，点击「同步 Garmin 数据」开始
-                  </td>
-                </tr>
+                <tr><td colSpan={7} className="p-6 text-center text-slate-500">暂无数据，点击「同步 Garmin 数据」开始</td></tr>
               )}
             </tbody>
           </table>
         </div>
       </section>
-    </div>
+    </>
+  )
+}
+
+/* ============ 建议日历 ============ */
+function CalendarView() {
+  const [cursor, setCursor] = useState(() => {
+    const d = new Date()
+    return { year: d.getFullYear(), month: d.getMonth() + 1 }
+  })
+  const [adviceDates, setAdviceDates] = useState([])
+  const [selected, setSelected] = useState(null)
+  const [adviceMap, setAdviceMap] = useState({}) // date -> { date, advice, summary, updated_at }
+  const [popup, setPopup] = useState(null) // 悬浮卡片 { date, advice, summary, updated_at }
+  const [loading, setLoading] = useState(false)
+  const [message, setMessage] = useState('')
+
+  const monthStr = `${cursor.year}-${String(cursor.month).padStart(2, '0')}`
+
+  useEffect(() => {
+    api.adviceCalendar(monthStr).then(async (r) => {
+      setAdviceDates(r.dates)
+      const entries = await Promise.all(
+        r.dates.map((d) => api.adviceByDate(d).then((a) => [d, a]).catch(() => null))
+      )
+      setAdviceMap(Object.fromEntries(entries.filter(Boolean)))
+    }).catch(() => { setAdviceDates([]); setAdviceMap({}) })
+  }, [monthStr])
+
+  const shiftMonth = (delta) => {
+    let m = cursor.month + delta
+    let y = cursor.year
+    if (m < 1) { m = 12; y -= 1 }
+    if (m > 12) { m = 1; y += 1 }
+    setCursor({ year: y, month: m })
+    setSelected(null)
+    setPopup(null)
+  }
+
+  const showPopup = (dateStr, el) => {
+    const rec = adviceMap[dateStr]
+    if (!rec) return
+    setPopup(rec)
+  }
+
+  const selectDate = (dateStr) => {
+    setSelected(dateStr)
+    showPopup(dateStr)
+  }
+
+  const generateAdvice = async () => {
+    setLoading(true)
+    setMessage('')
+    try {
+      const r = await api.advice()
+      const today = new Date().toISOString().slice(0, 10)
+      setAdviceDates((prev) => (prev.includes(today) ? prev : [...prev, today]))
+      setAdviceMap((prev) => ({ ...prev, [today]: { date: today, advice: r.advice, summary: r.summary, updated_at: r.updated_at } }))
+      setSelected(today)
+      setMessage('已生成并保存建议（同一天重复生成会覆盖旧记录）')
+    } catch (e) {
+      setMessage(e.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  // 构建月历网格
+  const firstDay = new Date(cursor.year, cursor.month - 1, 1)
+  const startWeekday = firstDay.getDay() // 0=Sun
+  const daysInMonth = new Date(cursor.year, cursor.month, 0).getDate()
+  const cells = []
+  for (let i = 0; i < startWeekday; i++) cells.push(null)
+  for (let d = 1; d <= daysInMonth; d++) cells.push(d)
+  while (cells.length % 7 !== 0) cells.push(null)
+  const weeks = []
+  for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7))
+
+  const weekdays = ['日', '一', '二', '三', '四', '五', '六']
+
+  return (
+    <>
+      <div className="flex items-center justify-between mb-6">
+        <div className="flex items-center gap-3">
+          <button onClick={() => shiftMonth(-1)} className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700">‹ 上月</button>
+          <h2 className="text-xl font-semibold">{cursor.year} 年 {cursor.month} 月</h2>
+          <button onClick={() => shiftMonth(1)} className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700">下月 ›</button>
+        </div>
+        <div className="flex gap-2">
+          <button onClick={generateAdvice} disabled={loading}
+            className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50">
+            生成建议
+          </button>
+        </div>
+      </div>
+
+      {message && <div className="mb-4 p-3 rounded-lg bg-slate-800 text-sm">{message}</div>}
+
+      <div onMouseLeave={() => setPopup(null)}>
+        {/* 日历网格 */}
+        <div>
+          <div className="grid grid-cols-[2.25rem_repeat(7,1fr)] gap-1.5 mb-1.5">
+            <div />
+            {weekdays.map((w) => (
+              <div key={w} className="text-center text-xs text-slate-500 font-semibold py-1">{w}</div>
+            ))}
+          </div>
+          {weeks.map((week, wi) => {
+            const firstDom = week.find((d) => d !== null)
+            const weekNum = firstDom ? isoWeek(new Date(cursor.year, cursor.month - 1, firstDom)) : null
+            return (
+              <div key={wi} className="grid grid-cols-[2.25rem_repeat(7,1fr)] gap-1.5 mb-1.5 last:mb-0">
+                <div className="flex items-center justify-center text-xs text-slate-500">{weekNum ? `W${weekNum}` : ''}</div>
+                {week.map((d, i) => {
+                  if (!d) return <div key={i} className="aspect-square" />
+                  const dateStr = `${cursor.year}-${String(cursor.month).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+                  const hasAdvice = adviceDates.includes(dateStr)
+                  const isSelected = selected === dateStr
+                  return (
+                    <button
+                      key={i}
+                      onClick={() => selectDate(dateStr)}
+                      onMouseEnter={() => hasAdvice && showPopup(dateStr)}
+                      className={`aspect-square rounded-lg flex flex-col items-center justify-center text-sm border transition-colors ${
+                        isSelected
+                          ? 'bg-emerald-600 border-emerald-500 text-white'
+                          : hasAdvice
+                          ? 'bg-emerald-900/40 border-emerald-700 hover:bg-emerald-800/60'
+                          : 'bg-slate-900 border-slate-800 hover:bg-slate-800'
+                      }`}
+                    >
+                      <span>{d}</span>
+                      {hasAdvice && <span className={`w-1.5 h-1.5 rounded-full mt-1 ${isSelected ? 'bg-white' : 'bg-emerald-400'}`} />}
+                    </button>
+                  )
+                })}
+              </div>
+            )
+          })}
+        </div>
+
+        {/* AI 建议悬浮卡片 */}
+        {popup && (
+          <div
+            key={popup.date}
+            onMouseLeave={() => setPopup(null)}
+            className="advice-popup-in fixed z-50 left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-4/5 max-w-3xl max-h-[70vh] overflow-y-auto overscroll-contain p-6 rounded-xl bg-emerald-950/95 backdrop-blur-sm border border-emerald-800 shadow-2xl"
+          >
+            <div className="text-xs text-emerald-400 mb-3">
+              {popup.date}
+              {popup.updated_at && <span className="text-emerald-600"> · 更新于 {popup.updated_at}</span>}
+            </div>
+            <p className="whitespace-pre-wrap text-base leading-relaxed">{popup.advice}</p>
+          </div>
+        )}
+      </div>
+    </>
   )
 }
 
