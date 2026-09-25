@@ -1,0 +1,23 @@
+{
+  "pages": [
+    "pages/dashboard/dashboard",
+    "pages/calendar/calendar"
+  ],
+  "window": {
+    "navigationBarBackgroundColor": "#020617",
+    "navigationBarTitleText": "Garmin Coach",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#020617"
+  },
+  "tabBar": {
+    "color": "#64748b",
+    "selectedColor": "#10b981",
+    "backgroundColor": "#0f172a",
+    "borderStyle": "black",
+    "list": [
+      { "pagePath": "pages/dashboard/dashboard", "text": "仪表盘" },
+      { "pagePath": "pages/calendar/calendar", "text": "建议日历" }
+    ]
+  },
+  "style": "v2"
+}

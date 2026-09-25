@@ -1,0 +1,28 @@
+page {
+  background: #020617;
+  color: #f1f5f9;
+  font-size: 28rpx;
+}
+
+.page { padding: 24rpx; }
+
+.btn { border-radius: 16rpx; font-size: 26rpx; }
+.btn-success { background: #059669; color: #fff; }
+.btn-primary { background: #0284c7; color: #fff; }
+.btn::after { border: none; }
+
+.card {
+  padding: 24rpx;
+  border-radius: 20rpx;
+  background: #0f172a;
+  border: 1rpx solid #1e293b;
+  margin-bottom: 20rpx;
+}
+
+.message {
+  padding: 20rpx 24rpx;
+  border-radius: 16rpx;
+  background: #0f172a;
+  font-size: 26rpx;
+  margin-bottom: 20rpx;
+}
