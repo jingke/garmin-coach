@@ -1,0 +1,145 @@
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 24rpx;
+}
+
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.title {
+  font-size: 32rpx;
+  font-weight: 600;
+}
+
+.btn-nav {
+  background: #1e293b;
+  color: #e2e8f0;
+}
+
+.grid .row {
+  display: flex;
+  margin-bottom: 12rpx;
+}
+
+.cell {
+  flex: 1;
+  text-align: center;
+  font-size: 26rpx;
+}
+
+.cell.head {
+  color: #64748b;
+  font-size: 22rpx;
+  padding: 8rpx 0;
+}
+
+.cell.wnum {
+  flex: none;
+  width: 50rpx;
+  align-self: center;
+  color: #64748b;
+  font-size: 20rpx;
+}
+
+.cell.day {
+  height: 76rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12rpx;
+  background: #0f172a;
+  border: 1rpx solid #1e293b;
+  margin: 0 4rpx;
+}
+
+.cell.day.empty {
+  background: transparent;
+  border-color: transparent;
+}
+
+.cell.day.has-advice {
+  background: rgba(6, 78, 59, 0.4);
+  border-color: #065f46;
+}
+
+.cell.day.today {
+  background: #059669;
+  border-color: #10b981;
+  color: #fff;
+}
+
+.dot {
+  width: 10rpx;
+  height: 10rpx;
+  border-radius: 50%;
+  background: #34d399;
+  margin-top: 6rpx;
+}
+
+.cell.day.today .dot {
+  background: #fff;
+}
+
+.mask {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: rgba(2, 6, 23, 0.7);
+  z-index: 100;
+}
+
+.sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: 70vh;
+  background: #022c22;
+  border: 1rpx solid #065f46;
+  border-bottom: none;
+  border-radius: 24rpx 24rpx 0 0;
+  padding: 28rpx;
+  display: flex;
+  flex-direction: column;
+}
+
+.sheet-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16rpx;
+}
+
+.sheet-date {
+  font-size: 24rpx;
+  color: #34d399;
+}
+
+.sheet-updated {
+  color: #059669;
+}
+
+.sheet-close {
+  font-size: 32rpx;
+  color: #64748b;
+  padding: 8rpx 16rpx;
+}
+
+.sheet-body {
+  flex: 1;
+  max-height: 56vh;
+}
+
+.sheet-body text {
+  font-size: 28rpx;
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
