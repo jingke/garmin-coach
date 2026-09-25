@@ -1,0 +1,68 @@
+.actions {
+  display: flex;
+  gap: 20rpx;
+  margin-bottom: 24rpx;
+}
+
+.grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20rpx;
+}
+
+.grid .card {
+  width: calc(50% - 10rpx);
+  box-sizing: border-box;
+  margin-bottom: 0;
+}
+
+.stat-label {
+  font-size: 24rpx;
+  color: #94a3b8;
+  margin-bottom: 8rpx;
+}
+
+.stat-value {
+  font-size: 36rpx;
+  font-weight: 600;
+}
+
+.advice-text {
+  display: block;
+  font-size: 26rpx;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  margin-top: 12rpx;
+}
+
+.section-title {
+  font-size: 28rpx;
+  font-weight: 600;
+  margin: 32rpx 0 16rpx;
+}
+
+.act-main {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 8rpx;
+}
+
+.act-name {
+  font-size: 28rpx;
+}
+
+.act-date {
+  font-size: 24rpx;
+  color: #64748b;
+}
+
+.act-stats {
+  font-size: 24rpx;
+  color: #94a3b8;
+}
+
+.empty-tip {
+  font-size: 26rpx;
+  color: #64748b;
+  padding: 20rpx 0;
+}
