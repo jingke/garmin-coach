@@ -80,7 +80,10 @@ def exchange_code(code: str) -> str:
         },
         timeout=10,
     )
-    data = resp.json()
+    try:
+        data = resp.json()
+    except ValueError:
+        raise HTTPException(status_code=502, detail="微信接口响应异常")
     if "openid" not in data:
         raise HTTPException(
             status_code=400, detail=f"微信登录失败: {data.get('errmsg', '未知错误')}"
