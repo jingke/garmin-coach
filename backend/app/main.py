@@ -4,12 +4,16 @@
 """
 from datetime import date as date_cls
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import analysis, coach, config, service, storage
+from . import analysis, auth, coach, config, service, storage
 
-app = FastAPI(title="Garmin Coach API", version="0.1.0")
+app = FastAPI(
+    title="Garmin Coach API",
+    version="0.1.0",
+    dependencies=[Depends(auth.require_auth)],
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -20,6 +24,20 @@ app.add_middleware(
 
 DB = config.DB_PATH
 storage.init_db(DB)
+auth.DB = DB
+
+
+@app.post("/api/wechat/login")
+def wechat_login(body: dict):
+    """微信小程序登录：code 换 openid，签发 token。公开接口（白名单）。"""
+    code = (body or {}).get("code", "")
+    if not code:
+        raise HTTPException(status_code=400, detail="缺少 code")
+    openid = auth.exchange_code(code)
+    auth.bind_or_check_openid(DB, openid)
+    if not config.AUTH_SECRET:
+        raise HTTPException(status_code=503, detail="后端未配置 AUTH_SECRET")
+    return {"token": auth.issue_token(openid)}
 
 
 @app.get("/api/health")

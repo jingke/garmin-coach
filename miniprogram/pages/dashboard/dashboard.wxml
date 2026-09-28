@@ -1,0 +1,58 @@
+<view class="page">
+  <view class="actions">
+    <button class="btn btn-success" size="mini" disabled="{{loading}}" bindtap="generateAdvice">生成建议</button>
+    <button class="btn btn-primary" size="mini" disabled="{{loading}}" bindtap="doSync">同步 Garmin</button>
+  </view>
+
+  <view class="message" wx:if="{{message}}">{{message}}</view>
+
+  <view class="grid" wx:if="{{summary}}">
+    <view class="card stat">
+      <view class="stat-label">活动总数</view>
+      <view class="stat-value">{{summary.activity_count}}</view>
+    </view>
+    <view class="card stat">
+      <view class="stat-label">总距离</view>
+      <view class="stat-value">{{summary.total_distance_km}} km</view>
+    </view>
+    <view class="card stat">
+      <view class="stat-label">平均静息心率</view>
+      <view class="stat-value">{{summary.avg_resting_hr || '-'}}</view>
+    </view>
+    <view class="card stat">
+      <view class="stat-label">平均睡眠分</view>
+      <view class="stat-value">{{summary.avg_sleep_score || '-'}}</view>
+    </view>
+    <view class="card stat" wx:if="{{lastWeek}}">
+      <view class="stat-label">本周跑量 {{lastWeek.week}}</view>
+      <view class="stat-value">{{lastWeek.distance_km}} km</view>
+    </view>
+    <view class="card stat">
+      <view class="stat-label">平均 RPE</view>
+      <view class="stat-value">{{summary.avg_rpe || '-'}}</view>
+    </view>
+  </view>
+
+  <view class="card" wx:if="{{advice}}">
+    <view class="stat-label">AI 教练建议 · {{adviceDate}}</view>
+    <text class="advice-text">{{advice}}</text>
+  </view>
+
+  <view class="section-title">最近活动</view>
+  <view class="card act" wx:for="{{activities}}" wx:key="activity_id">
+    <view class="act-main">
+      <text class="act-name">{{item.name}}</text>
+      <text class="act-date">{{item.date}}</text>
+    </view>
+    <view class="act-stats">{{item.km}} km · {{item.dur}} · {{item.pace}}/km</view>
+  </view>
+  <view class="empty-tip" wx:if="{{!activities.length}}">暂无活动数据，请先同步</view>
+
+  <view class="section-title">每日统计（近 7 天）</view>
+  <view class="card act" wx:for="{{dailyRows}}" wx:key="date">
+    <view class="act-main">
+      <text class="act-name">{{item.date}}</text>
+    </view>
+    <view class="act-stats">步数 {{item.steps || '-'}} · 静息心率 {{item.resting_hr || '-'}} · 睡眠 {{item.sleep_score || '-'}}</view>
+  </view>
+</view>

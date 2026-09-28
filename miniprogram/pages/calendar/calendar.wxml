@@ -1,0 +1,48 @@
+<view class="page">
+  <view class="header">
+    <view class="nav">
+      <button class="btn btn-nav" size="mini" data-delta="-1" bindtap="shiftMonth">‹</button>
+      <text class="title">{{year}} 年 {{month}} 月</text>
+      <button class="btn btn-nav" size="mini" data-delta="1" bindtap="shiftMonth">›</button>
+    </view>
+    <button class="btn btn-success" size="mini" disabled="{{loading}}" bindtap="generateAdvice">生成建议</button>
+  </view>
+
+  <view class="message" wx:if="{{message}}">{{message}}</view>
+
+  <view class="grid">
+    <view class="row">
+      <text class="cell wnum head">W</text>
+      <text class="cell head" wx:for="{{['日','一','二','三','四','五','六']}}" wx:key="*this">{{item}}</text>
+    </view>
+    <view class="row" wx:for="{{weeks}}" wx:key="index">
+      <text class="cell wnum">{{item.weekNum}}</text>
+      <block wx:for="{{item.days}}" wx:for-item="day" wx:key="index">
+        <view
+          class="cell day {{day.hasAdvice ? 'has-advice' : ''}} {{day.isToday ? 'today' : ''}}"
+          wx:if="{{day}}"
+          data-date="{{day.dateStr}}"
+          data-has-advice="{{day.hasAdvice}}"
+          bindtap="onDayTap"
+        >
+          <text>{{day.d}}</text>
+          <view class="dot" wx:if="{{day.hasAdvice}}"></view>
+        </view>
+        <view class="cell day empty" wx:else></view>
+      </block>
+    </view>
+  </view>
+
+  <!-- 底部弹层：点按有建议的日期显示全文 -->
+  <view class="mask" wx:if="{{popup}}" bindtap="closePopup">
+    <view class="sheet" catchtap="noop">
+      <view class="sheet-head">
+        <text class="sheet-date">{{popup.date}}<text class="sheet-updated" wx:if="{{popup.updated_at}}"> · 更新于 {{popup.updated_at}}</text></text>
+        <text class="sheet-close" bindtap="closePopup">✕</text>
+      </view>
+      <scroll-view scroll-y class="sheet-body">
+        <text>{{popup.advice}}</text>
+      </scroll-view>
+    </view>
+  </view>
+</view>

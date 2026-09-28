@@ -23,3 +23,9 @@ LLM_API_KEY = os.getenv("LLM_API_KEY", "")
 LLM_MODEL = os.getenv("LLM_MODEL", "gpt-4o-mini")
 # 可选；留空则不在请求里发送该参数（有的模型只接受固定值，如 Kimi k3 仅允许 1）
 LLM_TEMPERATURE = os.getenv("LLM_TEMPERATURE", "")
+
+# 微信小程序鉴权（AUTH_ENABLED=false 时全部放行，本地开发与 Web 端不受影响）
+WECHAT_APPID = os.getenv("WECHAT_APPID", "")
+WECHAT_SECRET = os.getenv("WECHAT_SECRET", "")
+AUTH_SECRET = os.getenv("AUTH_SECRET", "")
+AUTH_ENABLED = os.getenv("AUTH_ENABLED", "false").lower() == "true"
