@@ -15,6 +15,9 @@ e2e/test-results/
 # Agent 计划等本地工件
 .hermes/
 
+# 小程序开发者工具个人配置（本机私有，不入库）
+miniprogram/project.private.config.json
+
 # Python
 __pycache__/
 *.pyc
