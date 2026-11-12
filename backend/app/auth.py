@@ -19,7 +19,12 @@ from fastapi import HTTPException, Request
 from . import config, storage
 
 WX_LOGIN_URL = "https://api.weixin.qq.com/sns/jscode2session"
-PUBLIC_PATHS = {"/api/health", "/api/wechat/login"}
+PUBLIC_PATHS = {
+    "/api/health",
+    "/api/wechat/login",
+    "/api/wechat/mp/callback",
+    "/api/wecom/callback",
+}
 TOKEN_TTL_SECONDS = 30 * 86400
 
 # main.py 启动时覆盖为实际 DB 路径（与 main.DB 保持一致）

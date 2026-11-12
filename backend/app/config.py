@@ -29,3 +29,18 @@ WECHAT_APPID = os.getenv("WECHAT_APPID", "")
 WECHAT_SECRET = os.getenv("WECHAT_SECRET", "")
 AUTH_SECRET = os.getenv("AUTH_SECRET", "")
 AUTH_ENABLED = os.getenv("AUTH_ENABLED", "false").lower() == "true"
+
+# 微信公众号（订阅号）对话通道：Token 为开发者模式自定义验签串，AppID/Secret 在
+# 公众平台「设置与开发-基本配置」获取；只填本地 .env
+WECHAT_MP_TOKEN = os.getenv("WECHAT_MP_TOKEN", "")
+WECHAT_MP_APPID = os.getenv("WECHAT_MP_APPID", "")
+WECHAT_MP_SECRET = os.getenv("WECHAT_MP_SECRET", "")
+
+# 企业微信自建应用对话通道：CorpID 在「我的企业」查看；应用 Secret/AgentID 在
+# 自建应用详情页；Token 为接收消息里自定义的验签串。只填本地 .env
+WECOM_CORP_ID = os.getenv("WECOM_CORP_ID", "")
+WECOM_APP_SECRET = os.getenv("WECOM_APP_SECRET", "")
+WECOM_AGENT_ID = os.getenv("WECOM_AGENT_ID", "")
+WECOM_TOKEN = os.getenv("WECOM_TOKEN", "")
+# 消息加密密钥（43 字符）。配置了则回调按 AES 加密模式处理；留空则明文模式
+WECOM_ENCODING_AES_KEY = os.getenv("WECOM_ENCODING_AES_KEY", "")

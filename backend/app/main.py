@@ -4,10 +4,10 @@
 """
 from datetime import date as date_cls
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import analysis, auth, coach, config, service, storage
+from . import analysis, auth, coach, config, service, storage, wechat_mp, wecom
 
 app = FastAPI(
     title="Garmin Coach API",
@@ -49,6 +49,92 @@ def health():
         "garmin_configured": bool(config.GARMIN_EMAIL and config.GARMIN_PASSWORD),
         "garmin_is_cn": config.GARMIN_IS_CN,
     }
+
+
+@app.get("/api/wechat/mp/callback")
+def wechat_mp_verify(echostr: str = "", signature: str = "", timestamp: str = "", nonce: str = ""):
+    """公众号开发者模式 URL 验证：验签后原样返回 echostr。公开接口（微信服务器调用）。"""
+    if not wechat_mp.check_signature(signature, timestamp, nonce):
+        raise HTTPException(status_code=403, detail="验签失败")
+    return Response(content=echostr, media_type="text/plain")
+
+
+@app.post("/api/wechat/mp/callback")
+async def wechat_mp_callback(request: Request, signature: str = "", timestamp: str = "", nonce: str = ""):
+    """公众号消息回调：被动回复须 5 秒内返回，超时微信会重试，故同步快速返回。"""
+    if not wechat_mp.check_signature(signature, timestamp, nonce):
+        raise HTTPException(status_code=403, detail="验签失败")
+    try:
+        msg = wechat_mp.parse_message(await request.body())
+    except Exception:
+        return Response(content="success", media_type="text/plain")
+    reply = wechat_mp.handle_message(msg)
+    if not reply:
+        return Response(content="success", media_type="text/plain")
+    xml = wechat_mp.build_text_reply(msg["FromUserName"], msg["ToUserName"], reply)
+    return Response(content=xml, media_type="text/xml")
+
+
+@app.get("/api/wecom/callback")
+def wecom_verify(
+    echostr: str = "",
+    signature: str = "",
+    msg_signature: str = "",
+    timestamp: str = "",
+    nonce: str = "",
+):
+    """企业微信回调 URL 验证。加密模式下 echostr 是 AES 密文，解密后原样返回。"""
+    sig = signature or msg_signature
+    if not wecom.check_callback_signature(sig, timestamp, nonce, echostr):
+        raise HTTPException(status_code=403, detail="验签失败")
+    if config.WECOM_ENCODING_AES_KEY:
+        try:
+            return Response(content=wecom.decrypt(echostr, check_receiveid=False), media_type="text/plain")
+        except Exception:
+            raise HTTPException(status_code=403, detail="echostr 解密失败")
+    return Response(content=echostr, media_type="text/plain")
+
+
+@app.post("/api/wecom/callback")
+async def wecom_callback(
+    request: Request,
+    background: BackgroundTasks,
+    signature: str = "",
+    msg_signature: str = "",
+    timestamp: str = "",
+    nonce: str = "",
+):
+    """企业微信消息回调。加密模式：解密后回 success，回复走应用消息主动推送
+    （被动响应包加密成本更高，且推送链路正是产品主路径，顺路真机验证）。
+    明文模式：直接构造 XML 被动回复。"""
+    body = (await request.body()).decode("utf-8", "ignore")
+    if config.WECOM_ENCODING_AES_KEY:
+        try:
+            encrypt_b64 = wecom.parse_message(body.encode("utf-8"))["Encrypt"]
+        except Exception:
+            return Response(content="success", media_type="text/plain")
+        sig = msg_signature or signature
+        if not wecom.check_callback_signature(sig, timestamp, nonce, encrypt_b64):
+            raise HTTPException(status_code=403, detail="验签失败")
+        try:
+            msg = wecom.parse_message(wecom.decrypt(encrypt_b64).encode("utf-8"))
+        except Exception:
+            return Response(content="success", media_type="text/plain")
+        reply = wecom.handle_message(msg)
+        if reply:
+            background.add_task(wecom.send_text, msg["FromUserName"], reply)
+        return Response(content="success", media_type="text/plain")
+    try:
+        msg = wecom.parse_message(body.encode("utf-8"))
+    except Exception:
+        return Response(content="success", media_type="text/plain")
+    if not wecom.check_callback_signature(signature, timestamp, nonce, body):
+        raise HTTPException(status_code=403, detail="验签失败")
+    reply = wecom.handle_message(msg)
+    if not reply:
+        return Response(content="success", media_type="text/plain")
+    xml = wecom.build_text_reply(msg["FromUserName"], msg["ToUserName"], reply)
+    return Response(content=xml, media_type="text/xml")
 
 
 @app.post("/api/sync")
