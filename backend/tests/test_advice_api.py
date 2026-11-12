@@ -19,8 +19,10 @@ client = TestClient(main.app)
 
 
 @pytest.fixture(autouse=True)
-def _clean_advice():
+def _clean_advice(monkeypatch):
     """每个测试前清空 advice 表，避免跨用例干扰。"""
+    # 这些用例未走登录流程，固定关闭鉴权，避免受本地 .env 的 AUTH_ENABLED 影响
+    monkeypatch.setattr("app.config.AUTH_ENABLED", False)
     with connect(main.DB) as conn:
         conn.execute("DELETE FROM advice")
     yield
