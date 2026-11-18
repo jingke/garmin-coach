@@ -7,13 +7,12 @@
 .grid {
   display: flex;
   flex-wrap: wrap;
-  gap: 20rpx;
+  justify-content: space-between;
 }
 
 .grid .card {
-  width: calc(50% - 10rpx);
+  width: 48%;
   box-sizing: border-box;
-  margin-bottom: 0;
 }
 
 .stat-label {
