@@ -6,6 +6,9 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
+# 非训练类运动不出现在列表/统计/AI 建议里（库中仍保留原始数据）
+EXCLUDED_SPORTS = ("soccer", "hiking")
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS activities (
     activity_id INTEGER PRIMARY KEY,
@@ -199,16 +202,19 @@ def list_activities_without_details(db_path: Path, limit: int) -> list[int]:
 
 
 def list_activities(db_path: Path, limit: int = 50, offset: int = 0) -> list[dict]:
+    placeholders = ",".join("?" * len(EXCLUDED_SPORTS))
     with connect(db_path) as conn:
         rows = conn.execute(
-            """
+            f"""
             SELECT activity_id, start_time, name, sport, distance_m,
                    duration_s, avg_hr, max_hr, calories,
                    rpe, feel, training_load, aerobic_te, anaerobic_te,
                    te_label, avg_cadence, elevation_gain, hr_zones_json
-            FROM activities ORDER BY start_time DESC LIMIT ? OFFSET ?
+            FROM activities
+            WHERE sport NOT IN ({placeholders})
+            ORDER BY start_time DESC LIMIT ? OFFSET ?
             """,
-            (limit, offset),
+            (*EXCLUDED_SPORTS, limit, offset),
         ).fetchall()
     return [dict(r) for r in rows]
 

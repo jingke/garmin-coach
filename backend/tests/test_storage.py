@@ -34,6 +34,21 @@ def test_upsert_and_list_activity(tmp_path):
     assert rows[0]["distance_m"] == 12000.0
 
 
+def test_list_activities_excludes_soccer_and_hiking(tmp_path):
+    db = tmp_path / "t.db"
+    storage.init_db(db)
+    for act_id, sport in ((1, "running"), (2, "soccer"), (3, "hiking")):
+        sample = _sample_activity(act_id=act_id)
+        sample["activityType"] = {"typeKey": sport}
+        storage.upsert_activity(db, sample)
+
+    rows = storage.list_activities(db)
+    assert [r["sport"] for r in rows] == ["running"]
+    # 库中原始数据仍在
+    with storage.connect(db) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM activities").fetchone()[0] == 3
+
+
 def test_get_activity_returns_raw_json(tmp_path):
     db = tmp_path / "t.db"
     storage.init_db(db)
