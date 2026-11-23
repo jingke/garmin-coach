@@ -173,6 +173,17 @@ def analysis_summary():
     return analysis.summarize(acts, daily_rows)
 
 
+@app.get("/api/analysis/weekly-trend")
+def weekly_trend(weeks: int = Query(12, ge=1, le=26)):
+    """近 N 周训练量趋势 + 最近 4 周心率区间分布（仪表盘图表数据源）。"""
+    acts = storage.list_activities(DB, limit=500)
+    all_weeks = analysis.weekly_volume(acts)
+    return {
+        "weeks": all_weeks[-weeks:],
+        "zones": analysis.weekly_zone_distribution(acts, weeks=4),
+    }
+
+
 @app.post("/api/coach/advice")
 def coach_advice():
     """生成 AI 建议：总是调 LLM 生成新建议并按日期存档（当天已有则覆盖）。
