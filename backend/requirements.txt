@@ -1,6 +1,9 @@
-garminconnect>=0.2.30
+# 0.3.20 修复 Garmin 登录流程变更（先加载登录页再提交凭据，中国区必需）
+# PyPI 尚未发布该版本，暂从 GitHub tag 安装；发布后改回 garminconnect>=0.3.20
+garminconnect @ git+https://github.com/cyberjunky/python-garminconnect.git@0.3.20
 fastapi>=0.115
 uvicorn[standard]>=0.30
 python-dotenv>=1.0
 httpx>=0.27
 pytest>=8.0
+pycryptodome>=3.20

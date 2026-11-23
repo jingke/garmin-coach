@@ -17,6 +17,8 @@ Page({
   data: {
     summary: null,
     lastWeek: null,
+    weekBars: [],
+    zoneWeeks: [],
     activities: [],
     dailyRows: [],
     advice: '',
@@ -40,11 +42,23 @@ Page({
       request('/api/analysis/summary'),
       request('/api/activities?limit=20'),
       request('/api/daily?days=7'),
-    ]).then(([summary, acts, daily]) => {
+      request('/api/analysis/weekly-trend'),
+    ]).then(([summary, acts, daily, trend]) => {
       const weeks = summary.weekly_volume || []
+      const trendWeeks = (trend && trend.weeks) || []
+      const maxKm = Math.max(...trendWeeks.map((w) => w.distance_km), 1)
       this.setData({
         summary,
         lastWeek: weeks.length ? weeks[weeks.length - 1] : null,
+        weekBars: trendWeeks.map((w) => ({
+          label: w.week.slice(5),
+          km: w.distance_km,
+          h: Math.max(4, Math.round((w.distance_km / maxKm) * 100)),
+        })),
+        zoneWeeks: ((trend && trend.zones) || []).map((z) => ({
+          week: z.week.slice(5),
+          segs: [1, 2, 3, 4, 5].map((n) => ({ pct: z.pct['Z' + n] || 0 })),
+        })),
         activities: (acts.items || []).map((a) => ({
           ...a,
           date: a.start_time ? a.start_time.slice(0, 10) : '-',
@@ -58,6 +72,10 @@ Page({
     }).catch((e) => {
       this.setData({ loading: false, message: e.message })
     })
+  },
+
+  openActivity(e) {
+    wx.navigateTo({ url: '/pages/activity-detail/activity-detail?id=' + e.currentTarget.dataset.id })
   },
 
   generateAdvice() {

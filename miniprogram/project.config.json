@@ -1,0 +1,10 @@
+{
+  "description": "Garmin Coach 小程序",
+  "appid": "wx988b0a34bc33329e",
+  "compileType": "miniprogram",
+  "setting": {
+    "es6": true,
+    "postcss": true,
+    "minified": true
+  }
+}

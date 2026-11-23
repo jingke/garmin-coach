@@ -38,8 +38,35 @@
     <text class="advice-text">{{advice}}</text>
   </view>
 
+  <view class="section-title" wx:if="{{weekBars.length}}">周训练量（km）</view>
+  <view class="card" wx:if="{{weekBars.length}}">
+    <view class="chart">
+      <view class="bar" wx:for="{{weekBars}}" wx:key="label">
+        <text class="bar-val" wx:if="{{item.km > 0}}">{{item.km}}</text>
+        <view class="bar-fill" style="height: {{item.h}}%"></view>
+        <text class="bar-label">{{item.label}}</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="section-title" wx:if="{{zoneWeeks.length}}">心率区间分布（近 4 周）</view>
+  <view class="card" wx:if="{{zoneWeeks.length}}">
+    <view class="bar-legend">
+      <text wx:for="{{['Z1','Z2','Z3','Z4','Z5']}}" wx:key="*this" class="zone-z{{index + 1}} legend-chip">{{item}}</text>
+    </view>
+    <view class="chart">
+      <view class="bar" wx:for="{{zoneWeeks}}" wx:key="week">
+        <view class="zone-stack">
+          <view wx:for="{{item.segs}}" wx:for-item="seg" wx:key="index"
+                class="zone-seg zone-z{{index + 1}}" style="height: {{seg.pct}}%"></view>
+        </view>
+        <text class="bar-label">{{item.week}}</text>
+      </view>
+    </view>
+  </view>
+
   <view class="section-title">最近活动</view>
-  <view class="card act" wx:for="{{activities}}" wx:key="activity_id">
+  <view class="card act act-item" wx:for="{{activities}}" wx:key="activity_id" data-id="{{item.activity_id}}" bindtap="openActivity">
     <view class="act-main">
       <text class="act-name">{{item.name}}</text>
       <text class="act-date">{{item.date}}</text>
