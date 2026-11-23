@@ -35,6 +35,43 @@ def test_pace_trend_filters_outliers_and_formats():
     assert trend[0]["avg_pace"] == "5'30\""
 
 
+def _act_zones(day, zones, sport="running"):
+    return {
+        "start_time": f"2026-09-{day:02d} 07:00:00",
+        "distance_m": 10000,
+        "duration_s": 3000,
+        "sport": sport,
+        "hr_zones_json": json.dumps(zones),
+    }
+
+
+ZONES_HALF = [{"zoneNumber": n, "secsInZone": 1800} for n in range(1, 6)]
+
+
+def test_weekly_zone_distribution_groups_by_iso_week():
+    # 09-01~09-06 同一周两次跑步，09-08 下一周一次
+    acts = [
+        _act_zones(1, ZONES_HALF),
+        _act_zones(3, ZONES_HALF),
+        _act_zones(8, ZONES_HALF),
+        _act_zones(2, ZONES_HALF, "soccer"),  # 非跑步不参与
+        {**_act_zones(4, None), "hr_zones_json": None},  # 无区间数据不报错
+    ]
+    zones = analysis.weekly_zone_distribution(acts, weeks=4)
+    assert [z["week"] for z in zones] == ["2026-W36", "2026-W37"]
+    # 第一周两次各 30 分钟/区，Z1 为 60.0 分钟、占比 20%
+    assert zones[0]["minutes"]["Z1"] == 60.0
+    assert zones[0]["pct"]["Z1"] == 20.0
+    # 固定输出 Z1~Z5 五档
+    assert set(zones[0]["minutes"]) == {"Z1", "Z2", "Z3", "Z4", "Z5"}
+
+
+def test_weekly_zone_distribution_empty_and_trim():
+    assert analysis.weekly_zone_distribution([], weeks=4) == []
+    # 只有一周有区间数据时也只返回那一周
+    assert len(analysis.weekly_zone_distribution([_act_zones(8, ZONES_HALF)], weeks=4)) == 1
+
+
 def test_summarize_aggregates_totals():
     acts = [_act(1, 10000, 3300), _act(2, 5000, 1800, "cycling")]
     daily = [

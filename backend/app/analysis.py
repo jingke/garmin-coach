@@ -139,3 +139,40 @@ def hr_zone_distribution(activities: list[dict]) -> dict | None:
         "minutes": {f"Z{n}": round(zone_secs.get(n, 0.0) / 60, 1) for n in range(1, 6)},
         "pct": {f"Z{n}": round(zone_secs.get(n, 0.0) / total * 100, 1) for n in range(1, 6)},
     }
+
+
+def weekly_zone_distribution(activities: list[dict], weeks: int = 4) -> list[dict]:
+    """按 ISO 周聚合跑步心率区间分钟数/占比，返回最近 weeks 周（升序）。
+
+    无区间数据的活动跳过；任何一周都没有数据时返回空列表。
+    """
+    zone_secs: dict[str, dict[int, float]] = defaultdict(lambda: defaultdict(float))
+    for a in activities:
+        if a.get("sport") not in ("running", "trail_running"):
+            continue
+        raw = a.get("hr_zones_json")
+        if not raw:
+            continue
+        dt = _parse_time(a.get("start_time"))
+        if not dt:
+            continue
+        year, week, _ = dt.isocalendar()
+        key = f"{year}-W{week:02d}"
+        for z in json.loads(raw):
+            zone_secs[key][z["zoneNumber"]] += z.get("secsInZone") or 0.0
+    out = []
+    for key in sorted(zone_secs)[-weeks:]:
+        secs = zone_secs[key]
+        total = sum(secs.values())
+        out.append(
+            {
+                "week": key,
+                "minutes": {f"Z{n}": round(secs.get(n, 0.0) / 60, 1) for n in range(1, 6)},
+                "pct": (
+                    {f"Z{n}": round(secs.get(n, 0.0) / total * 100, 1) for n in range(1, 6)}
+                    if total > 0
+                    else {f"Z{n}": 0.0 for n in range(1, 6)}
+                ),
+            }
+        )
+    return out
