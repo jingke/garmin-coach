@@ -7,7 +7,7 @@ from datetime import date as date_cls
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import analysis, auth, coach, config, service, storage, wechat_mp, wecom
+from . import analysis, auth, coach, config, ratelimit, service, storage, wechat_mp, wecom
 
 app = FastAPI(
     title="Garmin Coach API",
@@ -26,8 +26,11 @@ DB = config.DB_PATH
 storage.init_db(DB)
 auth.DB = DB
 
+login_limiter = ratelimit.RateLimiter(per_minute=20)
+advice_limiter = ratelimit.RateLimiter(per_minute=20)
 
-@app.post("/api/wechat/login")
+
+@app.post("/api/wechat/login", dependencies=[Depends(login_limiter.dependency("login"))])
 def wechat_login(body: dict):
     """微信小程序登录：code 换 openid，签发 token。公开接口（白名单）。"""
     code = (body or {}).get("code", "")
@@ -184,7 +187,7 @@ def weekly_trend(weeks: int = Query(12, ge=1, le=26)):
     }
 
 
-@app.post("/api/coach/advice")
+@app.post("/api/coach/advice", dependencies=[Depends(advice_limiter.dependency("advice"))])
 def coach_advice():
     """生成 AI 建议：总是调 LLM 生成新建议并按日期存档（当天已有则覆盖）。
 

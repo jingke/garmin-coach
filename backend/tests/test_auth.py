@@ -33,6 +33,9 @@ def _setup(monkeypatch):
     monkeypatch.setattr(config, "AUTH_SECRET", "test-secret")
     monkeypatch.setattr(config, "WECHAT_APPID", "test-appid")
     monkeypatch.setattr(config, "WECHAT_SECRET", "test-secret-wx")
+    # 清空限流计数，避免跨测试文件在同一分钟内累计触发 429
+    main.login_limiter._hits.clear()
+    main.advice_limiter._hits.clear()
     with connect(main.DB) as conn:
         conn.execute("DELETE FROM meta WHERE key = 'wechat_openid'")
     yield
