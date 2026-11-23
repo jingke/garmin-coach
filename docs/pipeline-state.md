@@ -1,6 +1,6 @@
 # 流水线状态（SM 维护）
 
-当前阶段: REVIEW 通过，PR 待用户确认
+当前阶段: DONE（PR #8 已合并到 main）
 工件:
   - docs/prd.md（用户已确认，gate 通过）
   - docs/architecture.md（含任务清单 T1-T8，PM 抽查覆盖通过）
