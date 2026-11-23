@@ -55,7 +55,9 @@ def test_get_activity_returns_raw_json(tmp_path):
     storage.upsert_activity(db, _sample_activity())
     raw = storage.get_activity(db, 123)
     assert raw is not None
-    assert raw["activityName"] == "晨跑"
+    assert raw["detail"]["activityName"] == "晨跑"
+    assert raw["summary"]["name"] == "晨跑"
+    assert raw["hr_zones"] is None
     assert storage.get_activity(db, 999) is None
 
 
@@ -95,7 +97,8 @@ def test_update_activity_details_and_incremental_list(tmp_path):
 
     # get_activity 优先返回完整明细
     detail = storage.get_activity(db, 1)
-    assert detail["summaryDTO"]["trainingEffectLabel"] == "AEROBIC_BASE"
+    assert detail["detail"]["summaryDTO"]["trainingEffectLabel"] == "AEROBIC_BASE"
+    assert detail["hr_zones"] == zones
 
 
 def test_migrate_adds_detail_columns_to_old_db(tmp_path):

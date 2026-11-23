@@ -220,17 +220,22 @@ def list_activities(db_path: Path, limit: int = 50, offset: int = 0) -> list[dic
 
 
 def get_activity(db_path: Path, activity_id: int) -> dict | None:
+    """返回 {summary, hr_zones, detail}：
+    summary 为列表行字段；hr_zones 为解析后区间数组；detail 优先完整明细，否则原始数据。
+    """
     with connect(db_path) as conn:
         row = conn.execute(
-            "SELECT raw_json, detail_json FROM activities WHERE activity_id = ?",
+            "SELECT * FROM activities WHERE activity_id = ?",
             (activity_id,),
         ).fetchone()
     if not row:
         return None
+    d = dict(row)
+    zones = json.loads(d.pop("hr_zones_json")) if d.get("hr_zones_json") else None
     # 优先返回完整明细（含心率区间、训练效应等），没有则退回列表接口的原始数据
-    if row["detail_json"]:
-        return json.loads(row["detail_json"])
-    return json.loads(row["raw_json"])
+    detail = json.loads(d.pop("detail_json")) if d.get("detail_json") else json.loads(d["raw_json"])
+    d.pop("raw_json", None)
+    return {"summary": d, "hr_zones": zones, "detail": detail}
 
 
 def list_daily(db_path: Path, days: int = 14) -> list[dict]:
