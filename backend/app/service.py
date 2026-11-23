@@ -1,11 +1,40 @@
 """同步逻辑：从 Garmin 拉数据落库。注意限流——每天最多同步几次。"""
 import logging
+import time
 from datetime import date, datetime, timedelta
 
 from . import storage
 from .garmin_client import get_client
 
 logger = logging.getLogger(__name__)
+
+# 指数退避重试参数：最多重试 2 次（共 3 次尝试），基数 2s
+RETRY_ATTEMPTS = 3
+RETRY_BASE_DELAY = 2.0
+
+
+def is_network_error(e: Exception) -> bool:
+    """仅网络/传输层异常（SSL、超时、断连、DNS）可重试；业务异常不重试。
+
+    requests 的 RequestException 与内建 OSError 系（SSLError/TimeoutError/
+    ConnectionError 均为 OSError 子类）覆盖 garminconnect 用到的两种 HTTP 栈。
+    """
+    import requests
+
+    return isinstance(e, (requests.exceptions.RequestException, OSError))
+
+
+def _with_retry(fn):
+    """网络类异常最多重试 2 次，指数退避；其余异常与非网络异常立即抛出。"""
+    for i in range(RETRY_ATTEMPTS):
+        try:
+            return fn()
+        except Exception as e:
+            if i == RETRY_ATTEMPTS - 1 or not is_network_error(e):
+                raise
+            delay = RETRY_BASE_DELAY * (2 ** i)
+            logger.warning("Garmin 拉取网络异常，%.0fs 后重试(%d/2): %s", delay, i + 1, e)
+            time.sleep(delay)
 
 
 def sync_activities(db_path, client=None, limit: int = 50) -> int:
@@ -58,11 +87,12 @@ def sync_daily(db_path, client=None, days: int = 14) -> int:
     return synced
 
 
-def sync_all(db_path, activity_limit: int = 50, daily_days: int = 14) -> dict:
+def sync_all(db_path, activity_limit: int = 50, daily_days: int = 14, client=None) -> dict:
     # 整个同步共用同一个 client，只登录/恢复一次 token
-    client = get_client()
-    n_act = sync_activities(db_path, client, activity_limit)
-    n_detail = sync_activity_details(db_path, client, activity_limit)
-    n_daily = sync_daily(db_path, client, daily_days)
+    client = client or get_client()
+    # 各子步骤独立重试：失败的那步重跑，已成功的不重复拉取
+    n_act = _with_retry(lambda: sync_activities(db_path, client, activity_limit))
+    n_detail = _with_retry(lambda: sync_activity_details(db_path, client, activity_limit))
+    n_daily = _with_retry(lambda: sync_daily(db_path, client, daily_days))
     storage.set_meta(db_path, "last_sync", datetime.now().isoformat())
     return {"activities_synced": n_act, "daily_synced": n_daily, **n_detail}

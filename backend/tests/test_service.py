@@ -1,4 +1,8 @@
 """service 层测试：用假 client 验证明细回填的容错、计数与增量逻辑。"""
+from unittest.mock import patch
+
+import pytest
+
 from app import service, storage
 
 
@@ -78,3 +82,67 @@ def test_details_backfill_zone_failure_still_saves_detail(tmp_path):
     assert row["hr_zones_json"] is None  # 区间接口失败不阻塞明细落库
     # 明细已落库（detail_json 非空），下次同步不会被重复拉取
     assert storage.list_activities_without_details(db, 10) == []
+
+
+class _FlakyClient:
+    """前 n 次 get_activities 抛网络异常，之后正常。"""
+
+    def __init__(self, fail_times=0, exc=ConnectionError("SSL_ERROR_SYSCALL")):
+        self.fail_times = fail_times
+        self.exc = exc
+        self.calls = 0
+
+    def get_activities(self, start, limit):
+        self.calls += 1
+        if self.calls <= self.fail_times:
+            raise self.exc
+        return [
+            {
+                "activityId": 1,
+                "activityName": "晨跑",
+                "startTimeLocal": "2026-09-01 06:30:00",
+                "activityType": {"typeKey": "running"},
+                "distance": 5000.0,
+                "duration": 1500.0,
+            }
+        ]
+
+    def get_stats(self, d):
+        return {}
+
+    def get_sleep_data(self, d):
+        return None
+
+
+def test_sync_all_retries_network_error_then_succeeds(tmp_path):
+    db = tmp_path / "t.db"
+    storage.init_db(db)
+    client = _FlakyClient(fail_times=1)
+
+    with patch("app.service.time.sleep"):  # 退避等待打掉，加速测试
+        result = service.sync_all(db, client=client)
+
+    assert client.calls == 2  # 1 次失败 + 1 次成功
+    assert result["activities_synced"] == 1
+
+
+def test_sync_all_business_error_not_retried(tmp_path):
+    db = tmp_path / "t.db"
+    storage.init_db(db)
+    client = _FlakyClient(fail_times=99, exc=RuntimeError("登录凭证失效"))
+
+    with patch("app.service.time.sleep"), pytest.raises(RuntimeError):
+        service.sync_all(db, client=client)
+
+    assert client.calls == 1  # 业务异常不重试
+
+
+def test_sync_all_gives_up_after_two_retries(tmp_path):
+    db = tmp_path / "t.db"
+    storage.init_db(db)
+    client = _FlakyClient(fail_times=99)
+
+    with patch("app.service.time.sleep"), pytest.raises(ConnectionError):
+        service.sync_all(db, client=client)
+
+    assert client.calls == 3  # 首次 + 最多 2 次重试
