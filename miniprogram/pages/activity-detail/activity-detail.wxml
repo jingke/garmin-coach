@@ -1,0 +1,67 @@
+<view class="page">
+  <view class="loading" wx:if="{{loading}}">加载中…</view>
+  <view class="msg" wx:if="{{message}}">{{message}}</view>
+
+  <block wx:if="{{summary}}">
+    <view class="card">
+      <view class="act-name">{{summary.name}}</view>
+      <view class="act-date">{{summary.start_time}}</view>
+    </view>
+
+    <view class="grid">
+      <view class="card stat">
+        <view class="stat-label">距离</view>
+        <view class="stat-value">{{summary.km || '-'}} km</view>
+      </view>
+      <view class="card stat">
+        <view class="stat-label">时长</view>
+        <view class="stat-value">{{summary.dur || '-'}}</view>
+      </view>
+      <view class="card stat">
+        <view class="stat-label">平均心率</view>
+        <view class="stat-value">{{summary.avg_hr || '-'}}</view>
+      </view>
+      <view class="card stat">
+        <view class="stat-label">最大心率</view>
+        <view class="stat-value">{{summary.max_hr || '-'}}</view>
+      </view>
+      <view class="card stat">
+        <view class="stat-label">卡路里</view>
+        <view class="stat-value">{{summary.calories || '-'}}</view>
+      </view>
+      <view class="card stat">
+        <view class="stat-label">平均配速</view>
+        <view class="stat-value">{{summary.pace !== '-' ? summary.pace + '/km' : '-'}}</view>
+      </view>
+      <view class="card stat">
+        <view class="stat-label">训练效果</view>
+        <view class="stat-value">{{summary.te_label || '-'}}</view>
+      </view>
+      <view class="card stat">
+        <view class="stat-label">步频</view>
+        <view class="stat-value">{{summary.avg_cadence || '-'}}</view>
+      </view>
+    </view>
+
+    <view class="section-title" wx:if="{{zones}}">心率区间分布</view>
+    <view class="card" wx:if="{{zones}}">
+      <view class="zone-row" wx:for="{{zones}}" wx:key="zoneNumber">
+        <text class="zone-name">Z{{item.zoneNumber}}</text>
+        <view class="zone-track">
+          <view class="zone-bar zone-z{{item.zoneNumber}}"
+                style="width: {{item.pct}}%"></view>
+        </view>
+        <text class="zone-val">{{item.mins}}min</text>
+      </view>
+    </view>
+
+    <view class="section-title">AI 点评</view>
+    <button class="btn btn-primary" size="mini" disabled="{{adviceLoading}}" bindtap="loadAdvice">
+      {{adviceLoading ? '生成中…' : '获取今日建议'}}
+    </button>
+    <view class="card advice" wx:if="{{advice}}">
+      <text class="advice-text">{{advice}}</text>
+    </view>
+    <view class="empty-tip" wx:elif="{{!adviceLoading}}">点击上方按钮生成今天的 AI 训练建议</view>
+  </block>
+</view>

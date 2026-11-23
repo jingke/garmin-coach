@@ -1,0 +1,112 @@
+.act-name {
+  font-size: 32rpx;
+  font-weight: 600;
+}
+
+.act-date {
+  font-size: 24rpx;
+  color: #64748b;
+  margin-top: 6rpx;
+}
+
+.grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.grid .card {
+  width: 48%;
+  box-sizing: border-box;
+}
+
+.stat-label {
+  font-size: 24rpx;
+  color: #94a3b8;
+  margin-bottom: 8rpx;
+}
+
+.stat-value {
+  font-size: 32rpx;
+  font-weight: 600;
+}
+
+.section-title {
+  font-size: 28rpx;
+  font-weight: 600;
+  margin: 32rpx 0 16rpx;
+}
+
+/* 心率区间横向占比条 */
+.zone-row {
+  display: flex;
+  align-items: center;
+  margin-bottom: 16rpx;
+}
+
+.zone-row:last-child {
+  margin-bottom: 0;
+}
+
+.zone-name {
+  width: 60rpx;
+  font-size: 24rpx;
+  color: #64748b;
+}
+
+.zone-track {
+  flex: 1;
+  height: 24rpx;
+  background: #f1f5f9;
+  border-radius: 12rpx;
+  overflow: hidden;
+  margin: 0 16rpx;
+}
+
+.zone-bar {
+  height: 100%;
+  border-radius: 12rpx;
+}
+
+.zone-val {
+  width: 90rpx;
+  font-size: 24rpx;
+  color: #64748b;
+  text-align: right;
+}
+
+.zone-z1 { background: #9ca3af; }
+.zone-z2 { background: #3b82f6; }
+.zone-z3 { background: #22c55e; }
+.zone-z4 { background: #f59e0b; }
+.zone-z5 { background: #ef4444; }
+
+.advice-text {
+  display: block;
+  font-size: 26rpx;
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+
+.advice {
+  margin-top: 16rpx;
+}
+
+.empty-tip {
+  font-size: 26rpx;
+  color: #64748b;
+  padding: 20rpx 0;
+}
+
+.loading {
+  font-size: 26rpx;
+  color: #64748b;
+  padding: 40rpx 0;
+  text-align: center;
+}
+
+.msg {
+  font-size: 26rpx;
+  color: #dc2626;
+  margin-bottom: 20rpx;
+}
