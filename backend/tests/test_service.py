@@ -29,6 +29,30 @@ class _FakeClient:
         return [{"zoneNumber": 1, "secsInZone": 600.0, "zoneLowBoundary": 100}]
 
 
+class _FakeTrackClient:
+    """模拟 GPX 下载：fail_ids 抛错，empty_ids 返回无轨迹点 GPX，其余返回两点 GPX。"""
+
+    class ActivityDownloadFormat:  # 占位枚举，值无所谓
+        GPX = 1
+
+    def __init__(self, fail_ids=(), empty_ids=()):
+        self.fail_ids = set(fail_ids)
+        self.empty_ids = set(empty_ids)
+
+    def download_activity(self, aid, dl_fmt=None):
+        if int(aid) in self.fail_ids:
+            raise ConnectionError("network down")
+        if int(aid) in self.empty_ids:
+            return b'<?xml version="1.0"?><gpx xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg></trkseg></trk></gpx>'
+        return (
+            b'<?xml version="1.0"?>'
+            b'<gpx xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>'
+            b'<trkpt lat="36.0612345" lon="120.3834567"><ele>12</ele></trkpt>'
+            b'<trkpt lat="36.0623456" lon="120.3845678"><ele>13</ele></trkpt>'
+            b'</trkseg></trk></gpx>'
+        )
+
+
 def _seed(db, ids):
     for i in ids:
         storage.upsert_activity(
@@ -146,3 +170,51 @@ def test_sync_all_gives_up_after_two_retries(tmp_path):
         service.sync_all(db, client=client)
 
     assert client.calls == 3  # 首次 + 最多 2 次重试
+
+
+GPX_MANY = (
+    '<?xml version="1.0"?>'
+    '<gpx xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>'
+    + "".join(f'<trkpt lat="36.0{i:05d}" lon="120.0{i:05d}"/>' for i in range(1500))
+    + "</trkseg></trk></gpx>"
+).encode()
+
+
+def test_parse_gpx_points_namespace_and_rounding():
+    gpx = (
+        b'<?xml version="1.0"?>'
+        b'<gpx xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>'
+        b'<trkpt lat="36.0612345" lon="120.3834567"/>'
+        b'<trkpt lat="36.0623456" lon="120.3845678"/>'
+        b'</trkseg></trk></gpx>'
+    )
+    assert service.parse_gpx_points(gpx) == [[36.061234, 120.383457], [36.062346, 120.384568]]
+    # 老 1.0 命名空间同样能解析
+    gpx10 = gpx.replace(b"GPX/1/1", b"GPX/1/0")
+    assert len(service.parse_gpx_points(gpx10)) == 2
+    # 无轨迹点返回空
+    assert service.parse_gpx_points(b'<gpx xmlns="http://www.topografix.com/GPX/1/1"/>') == []
+
+
+def test_parse_gpx_points_downsamples():
+    pts = service.parse_gpx_points(GPX_MANY, max_points=600)
+    assert len(pts) <= 600
+    assert pts[0] == [36.0, 120.0]
+
+
+def test_track_backfill_success_failure_and_empty(tmp_path):
+    db = tmp_path / "t.db"
+    storage.init_db(db)
+    _seed(db, [1, 2, 3])
+
+    result = service.sync_activity_tracks(db, _FakeTrackClient(fail_ids={2}, empty_ids={3}), limit=10)
+
+    assert result == {"tracks_synced": 2, "tracks_failed": 1}
+    row1 = storage.get_activity(db, 1)
+    assert row1["track"] == [[36.061234, 120.383457], [36.062346, 120.384568]]
+    # 无 GPS 活动写空数组，下次不再拉取
+    assert storage.get_activity(db, 3)["track"] == []
+    assert storage.list_activities_without_track(db, 10) == [2]
+    # 增量：补齐失败的 2 号后，没有待拉取
+    service.sync_activity_tracks(db, _FakeTrackClient(), limit=10)
+    assert storage.list_activities_without_track(db, 10) == []

@@ -58,6 +58,7 @@ ACTIVITY_DETAIL_COLUMNS = {
     "elevation_gain": "REAL",
     "hr_zones_json": "TEXT",  # [{zoneNumber, secsInZone, zoneLowBoundary}]
     "detail_json": "TEXT",  # get_activity 完整原始响应
+    "track_json": "TEXT",  # 简化轨迹 [[lat, lon], ...]，来自 GPX（降采样后）
 }
 
 
@@ -198,7 +199,31 @@ def list_activities_without_details(db_path: Path, limit: int) -> list[int]:
             """,
             (limit,),
         ).fetchall()
+        return [r["activity_id"] for r in rows]
+
+
+def list_activities_without_track(db_path: Path, limit: int) -> list[int]:
+    """还没有轨迹数据的活动（GPS 类活动才有轨迹，无轨迹的拉过一次后标记为空数组）。"""
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT activity_id FROM activities
+            WHERE track_json IS NULL
+              AND sport IN ('running', 'trail_running', 'walking', 'hiking', 'cycling')
+            ORDER BY start_time DESC LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
     return [r["activity_id"] for r in rows]
+
+
+def update_activity_track(db_path: Path, activity_id: int, track: list | None) -> None:
+    """track 为 None 表示该活动确实没有轨迹（如室内跑步），写空数组避免重复拉取。"""
+    with connect(db_path) as conn:
+        conn.execute(
+            "UPDATE activities SET track_json = ? WHERE activity_id = ?",
+            (json.dumps(track or [], ensure_ascii=False), activity_id),
+        )
 
 
 def list_activities(db_path: Path, limit: int = 50, offset: int = 0) -> list[dict]:
@@ -231,11 +256,12 @@ def get_activity(db_path: Path, activity_id: int) -> dict | None:
     if not row:
         return None
     d = dict(row)
+    track = json.loads(d.pop("track_json")) if d.get("track_json") else None
     zones = json.loads(d.pop("hr_zones_json")) if d.get("hr_zones_json") else None
     # 优先返回完整明细（含心率区间、训练效应等），没有则退回列表接口的原始数据
     detail = json.loads(d.pop("detail_json")) if d.get("detail_json") else json.loads(d["raw_json"])
     d.pop("raw_json", None)
-    return {"summary": d, "hr_zones": zones, "detail": detail}
+    return {"summary": d, "hr_zones": zones, "track": track, "detail": detail}
 
 
 def list_daily(db_path: Path, days: int = 14) -> list[dict]:

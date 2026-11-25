@@ -1,12 +1,17 @@
 """同步逻辑：从 Garmin 拉数据落库。注意限流——每天最多同步几次。"""
+import io
 import logging
 import time
+import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta
 
 from . import storage
 from .garmin_client import get_client
 
 logger = logging.getLogger(__name__)
+
+# 轨迹降采样上限：地图折线显示 600 个点足够
+TRACK_MAX_POINTS = 600
 
 # 指数退避重试参数：最多重试 2 次（共 3 次尝试），基数 2s
 RETRY_ATTEMPTS = 3
@@ -87,12 +92,49 @@ def sync_daily(db_path, client=None, days: int = 14) -> int:
     return synced
 
 
+def parse_gpx_points(gpx_bytes: bytes, max_points: int = TRACK_MAX_POINTS) -> list[list[float]]:
+    """GPX -> [[lat, lon], ...]，按 max_points 均匀降采样（地图折线不需要全部点）。
+
+    命名空间不敏感（Garmin GPX 用 1/1，也有 1/0 的）。无轨迹点返回空列表。
+    """
+    root = ET.parse(io.BytesIO(gpx_bytes)).getroot()
+    pts = [
+        [round(float(el.attrib["lat"]), 6), round(float(el.attrib["lon"]), 6)]
+        for el in root.iter()
+        if el.tag.rsplit("}", 1)[-1] == "trkpt" and "lat" in el.attrib and "lon" in el.attrib
+    ]
+    if len(pts) <= max_points:
+        return pts
+    stride = -(-len(pts) // max_points)  # ceil
+    return pts[::stride]
+
+
+def sync_activity_tracks(db_path, client=None, limit: int = 50) -> dict:
+    """增量回填轨迹（GPX）。室内/无 GPS 活动返回空 GPX，写空数组标记已处理。
+
+    单条失败不阻塞整体（与明细回填同一套容错）。
+    """
+    client = client or get_client()
+    ids = storage.list_activities_without_track(db_path, limit)
+    synced, failed = 0, 0
+    for aid in ids:
+        try:
+            gpx = client.download_activity(str(aid), client.ActivityDownloadFormat.GPX)
+            storage.update_activity_track(db_path, aid, parse_gpx_points(gpx))
+            synced += 1
+        except Exception as e:
+            logger.warning("活动 %s 轨迹拉取失败: %s", aid, e)
+            failed += 1
+    return {"tracks_synced": synced, "tracks_failed": failed}
+
+
 def sync_all(db_path, activity_limit: int = 50, daily_days: int = 14, client=None) -> dict:
     # 整个同步共用同一个 client，只登录/恢复一次 token
     client = client or get_client()
     # 各子步骤独立重试：失败的那步重跑，已成功的不重复拉取
     n_act = _with_retry(lambda: sync_activities(db_path, client, activity_limit))
     n_detail = _with_retry(lambda: sync_activity_details(db_path, client, activity_limit))
+    n_track = sync_activity_tracks(db_path, client, activity_limit)
     n_daily = _with_retry(lambda: sync_daily(db_path, client, daily_days))
     storage.set_meta(db_path, "last_sync", datetime.now().isoformat())
-    return {"activities_synced": n_act, "daily_synced": n_daily, **n_detail}
+    return {"activities_synced": n_act, "daily_synced": n_daily, **n_detail, **n_track}
