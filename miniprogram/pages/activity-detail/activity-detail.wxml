@@ -8,6 +8,12 @@
       <view class="act-date">{{summary.start_time}}</view>
     </view>
 
+    <view class="section-title" wx:if="{{mapPoints.length}}">跑步轨迹</view>
+    <map wx:if="{{mapPoints.length}}" class="track-map"
+         latitude="{{mapPoints[0].latitude}}" longitude="{{mapPoints[0].longitude}}"
+         include-points="{{mapPoints}}" polyline="{{mapPolyline}}"
+         show-location="{{false}}" enable-rotate="{{false}}"></map>
+
     <view class="grid">
       <view class="card stat">
         <view class="stat-label">距离</view>

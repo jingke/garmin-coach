@@ -37,6 +37,14 @@
   margin: 32rpx 0 16rpx;
 }
 
+/* 跑步轨迹地图 */
+.track-map {
+  width: 100%;
+  height: 500rpx;
+  border-radius: 20rpx;
+  margin-bottom: 20rpx;
+}
+
 /* 心率区间横向占比条 */
 .zone-row {
   display: flex;

@@ -18,6 +18,8 @@ Page({
     id: 0,
     summary: null,
     zones: null,
+    mapPoints: [],
+    mapPolyline: [],
     hasDetail: false,
     advice: '',
     adviceLoading: false,
@@ -38,6 +40,7 @@ Page({
     request(`/api/activities/${this.data.id}`)
       .then((r) => {
         const s = r.summary || {}
+        const track = r.track || []
         const zones = (r.hr_zones || []).map((z) => ({
           zoneNumber: z.zoneNumber,
           mins: Math.round((z.secsInZone || 0) / 60),
@@ -53,6 +56,10 @@ Page({
             pace: fmtPace(s.distance_m, s.duration_s),
           },
           zones: zones.length ? zones : null,
+          mapPoints: track.map(([lat, lng]) => ({ latitude: lat, longitude: lng })),
+          mapPolyline: track.length
+            ? [{ points: track.map((p) => ({ latitude: p[0], longitude: p[1] })), color: '#10b981', width: 6 }]
+            : [],
           hasDetail: !!r.detail,
           loading: false,
         })
