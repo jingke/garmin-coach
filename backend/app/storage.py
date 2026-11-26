@@ -6,12 +6,15 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
+from . import config
+
 # 非训练类运动不出现在列表/统计/AI 建议里（库中仍保留原始数据）
 EXCLUDED_SPORTS = ("soccer", "hiking")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS activities (
     activity_id INTEGER PRIMARY KEY,
+    user_id     TEXT NOT NULL DEFAULT '',
     start_time  TEXT,
     name        TEXT,
     sport       TEXT,
@@ -24,12 +27,14 @@ CREATE TABLE IF NOT EXISTS activities (
 );
 
 CREATE TABLE IF NOT EXISTS daily_summaries (
-    date        TEXT PRIMARY KEY,
+    user_id     TEXT NOT NULL DEFAULT '',
+    date        TEXT NOT NULL,
     steps       INTEGER,
     resting_hr  INTEGER,
     stress_avg  INTEGER,
     sleep_score INTEGER,
-    raw_json    TEXT NOT NULL
+    raw_json    TEXT NOT NULL,
+    PRIMARY KEY (user_id, date)
 );
 
 CREATE TABLE IF NOT EXISTS meta (
@@ -38,11 +43,19 @@ CREATE TABLE IF NOT EXISTS meta (
 );
 
 CREATE TABLE IF NOT EXISTS advice (
-    date         TEXT PRIMARY KEY,
+    user_id      TEXT NOT NULL DEFAULT '',
+    date         TEXT NOT NULL,
     summary_json TEXT NOT NULL,
     content      TEXT NOT NULL,
     created_at   TEXT NOT NULL,
-    updated_at   TEXT  -- 覆盖时刷新；旧库由 _migrate 回填为 created_at
+    updated_at   TEXT,  -- 覆盖时刷新；旧库由 _migrate 回填为 created_at
+    PRIMARY KEY (user_id, date)
+);
+
+CREATE TABLE IF NOT EXISTS user_bindings (
+    user_id  TEXT PRIMARY KEY,
+    email    TEXT NOT NULL,
+    bound_at TEXT NOT NULL
 );
 """
 
@@ -78,6 +91,11 @@ def init_db(db_path: Path) -> None:
     with connect(db_path) as conn:
         conn.executescript(SCHEMA)
         _migrate(conn)
+        # 索引依赖迁移补出的 user_id 列，必须放在 _migrate 之后
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_activities_user"
+            " ON activities(user_id, start_time DESC)"
+        )
 
 
 def _migrate(conn: sqlite3.Connection) -> None:
@@ -86,32 +104,83 @@ def _migrate(conn: sqlite3.Connection) -> None:
     for name, ddl in ACTIVITY_DETAIL_COLUMNS.items():
         if name not in cols:
             conn.execute(f"ALTER TABLE activities ADD COLUMN {name} {ddl}")
+    if "user_id" not in cols:
+        conn.execute("ALTER TABLE activities ADD COLUMN user_id TEXT NOT NULL DEFAULT ''")
     advice_cols = {r["name"] for r in conn.execute("PRAGMA table_info(advice)")}
     if "updated_at" not in advice_cols:
         conn.execute("ALTER TABLE advice ADD COLUMN updated_at TEXT")
         # 已有记录视为从未被覆盖过，回填为首次生成时间
         conn.execute("UPDATE advice SET updated_at = created_at WHERE updated_at IS NULL")
+    _migrate_user_scope(conn)
 
 
-def upsert_activity(db_path: Path, activity: dict) -> None:
+# 旧库重建出的复合主键表结构（与 SCHEMA 保持一致）
+_DAILY_NEW = """
+CREATE TABLE daily_summaries_new (
+    user_id TEXT NOT NULL, date TEXT NOT NULL, steps INTEGER, resting_hr INTEGER,
+    stress_avg INTEGER, sleep_score INTEGER, raw_json TEXT NOT NULL,
+    PRIMARY KEY (user_id, date))
+"""
+_ADVICE_NEW = """
+CREATE TABLE advice_new (
+    user_id TEXT NOT NULL, date TEXT NOT NULL, summary_json TEXT NOT NULL,
+    content TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT,
+    PRIMARY KEY (user_id, date))
+"""
+
+
+def _migrate_user_scope(conn: sqlite3.Connection) -> None:
+    """二期多用户：daily/advice 重建为 (user_id, date) 复合主键，
+    存量数据回填给 meta 里的 owner openid（无则匿名用户）。"""
+    owner = (
+        conn.execute("SELECT value FROM meta WHERE key='wechat_openid'").fetchone()
+    )
+    legacy_uid = owner["value"] if owner else config.ANON_USER
+    conn.execute("UPDATE activities SET user_id = ? WHERE user_id = ''", (legacy_uid,))
+
+    daily_cols = {r["name"] for r in conn.execute("PRAGMA table_info(daily_summaries)")}
+    if "user_id" not in daily_cols:
+        conn.execute(_DAILY_NEW)
+        conn.execute(
+            "INSERT INTO daily_summaries_new SELECT ?, date, steps, resting_hr, "
+            "stress_avg, sleep_score, raw_json FROM daily_summaries",
+            (legacy_uid,),
+        )
+        conn.execute("DROP TABLE daily_summaries")
+        conn.execute("ALTER TABLE daily_summaries_new RENAME TO daily_summaries")
+
+    advice_cols = {r["name"] for r in conn.execute("PRAGMA table_info(advice)")}
+    if "user_id" not in advice_cols:
+        conn.execute(_ADVICE_NEW)
+        conn.execute(
+            "INSERT INTO advice_new SELECT ?, date, summary_json, content, "
+            "created_at, updated_at FROM advice",
+            (legacy_uid,),
+        )
+        conn.execute("DROP TABLE advice")
+        conn.execute("ALTER TABLE advice_new RENAME TO advice")
+
+
+def upsert_activity(db_path: Path, activity: dict, user_id: str = config.ANON_USER) -> None:
     """把 Garmin 原始活动 dict 规整后 upsert，原始数据保留在 raw_json。"""
     act_type = (activity.get("activityType") or {}).get("typeKey", "unknown")
     with connect(db_path) as conn:
         conn.execute(
             """
             INSERT INTO activities
-                (activity_id, start_time, name, sport, distance_m,
+                (activity_id, user_id, start_time, name, sport, distance_m,
                  duration_s, avg_hr, max_hr, calories, raw_json)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(activity_id) DO UPDATE SET
-                start_time=excluded.start_time, name=excluded.name,
-                sport=excluded.sport, distance_m=excluded.distance_m,
-                duration_s=excluded.duration_s, avg_hr=excluded.avg_hr,
-                max_hr=excluded.max_hr, calories=excluded.calories,
-                raw_json=excluded.raw_json
+                user_id=excluded.user_id, start_time=excluded.start_time,
+                name=excluded.name, sport=excluded.sport,
+                distance_m=excluded.distance_m, duration_s=excluded.duration_s,
+                avg_hr=excluded.avg_hr, max_hr=excluded.max_hr,
+                calories=excluded.calories, raw_json=excluded.raw_json
             """,
             (
                 activity.get("activityId"),
+                user_id,
                 activity.get("startTimeLocal"),
                 activity.get("activityName"),
                 act_type,
@@ -125,7 +194,10 @@ def upsert_activity(db_path: Path, activity: dict) -> None:
         )
 
 
-def upsert_daily(db_path: Path, date: str, stats: dict, sleep: dict | None) -> None:
+def upsert_daily(
+    db_path: Path, date: str, stats: dict, sleep: dict | None,
+    user_id: str = config.ANON_USER,
+) -> None:
     raw = {"stats": stats, "sleep": sleep}
     sleep_score = None
     if sleep:
@@ -136,14 +208,15 @@ def upsert_daily(db_path: Path, date: str, stats: dict, sleep: dict | None) -> N
         conn.execute(
             """
             INSERT INTO daily_summaries
-                (date, steps, resting_hr, stress_avg, sleep_score, raw_json)
-            VALUES (?, ?, ?, ?, ?, ?)
-            ON CONFLICT(date) DO UPDATE SET
+                (user_id, date, steps, resting_hr, stress_avg, sleep_score, raw_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(user_id, date) DO UPDATE SET
                 steps=excluded.steps, resting_hr=excluded.resting_hr,
                 stress_avg=excluded.stress_avg, sleep_score=excluded.sleep_score,
                 raw_json=excluded.raw_json
             """,
             (
+                user_id,
                 date,
                 stats.get("totalSteps"),
                 stats.get("restingHeartRate"),
@@ -159,6 +232,7 @@ def update_activity_details(
     activity_id: int,
     detail: dict,
     hr_zones: list | None,
+    user_id: str = config.ANON_USER,
 ) -> None:
     """写入活动明细：训练效应、RPE、心率区间等（不覆盖列表接口已有的基础字段）。"""
     sd = detail.get("summaryDTO") or {}
@@ -170,7 +244,7 @@ def update_activity_details(
                 aerobic_te = ?, anaerobic_te = ?, te_label = ?,
                 avg_cadence = ?, elevation_gain = ?,
                 hr_zones_json = ?, detail_json = ?
-            WHERE activity_id = ?
+            WHERE activity_id = ? AND user_id = ?
             """,
             (
                 sd.get("directWorkoutRpe"),
@@ -184,49 +258,60 @@ def update_activity_details(
                 json.dumps(hr_zones, ensure_ascii=False) if hr_zones else None,
                 json.dumps(detail, ensure_ascii=False),
                 activity_id,
+                user_id,
             ),
         )
 
 
-def list_activities_without_details(db_path: Path, limit: int) -> list[int]:
+def list_activities_without_details(
+    db_path: Path, limit: int, user_id: str = config.ANON_USER
+) -> list[int]:
     """取还没有明细数据的活动 id（增量回填用，按时间新→旧）。"""
     with connect(db_path) as conn:
         rows = conn.execute(
             """
             SELECT activity_id FROM activities
-            WHERE detail_json IS NULL
+            WHERE detail_json IS NULL AND user_id = ?
             ORDER BY start_time DESC LIMIT ?
             """,
-            (limit,),
+            (user_id, limit),
         ).fetchall()
         return [r["activity_id"] for r in rows]
 
 
-def list_activities_without_track(db_path: Path, limit: int) -> list[int]:
+def list_activities_without_track(
+    db_path: Path, limit: int, user_id: str = config.ANON_USER
+) -> list[int]:
     """还没有轨迹数据的活动（GPS 类活动才有轨迹，无轨迹的拉过一次后标记为空数组）。"""
     with connect(db_path) as conn:
         rows = conn.execute(
             """
             SELECT activity_id FROM activities
-            WHERE track_json IS NULL
+            WHERE track_json IS NULL AND user_id = ?
               AND sport IN ('running', 'trail_running', 'walking', 'hiking', 'cycling')
             ORDER BY start_time DESC LIMIT ?
             """,
-            (limit,),
+            (user_id, limit),
         ).fetchall()
     return [r["activity_id"] for r in rows]
 
 
-def update_activity_track(db_path: Path, activity_id: int, track: list | None) -> None:
+def update_activity_track(
+    db_path: Path, activity_id: int, track: list | None,
+    user_id: str = config.ANON_USER,
+) -> None:
     """track 为 None 表示该活动确实没有轨迹（如室内跑步），写空数组避免重复拉取。"""
     with connect(db_path) as conn:
         conn.execute(
-            "UPDATE activities SET track_json = ? WHERE activity_id = ?",
-            (json.dumps(track or [], ensure_ascii=False), activity_id),
+            "UPDATE activities SET track_json = ? WHERE activity_id = ? AND user_id = ?",
+            (json.dumps(track or [], ensure_ascii=False), activity_id, user_id),
         )
 
 
-def list_activities(db_path: Path, limit: int = 50, offset: int = 0) -> list[dict]:
+def list_activities(
+    db_path: Path, limit: int = 50, offset: int = 0,
+    user_id: str = config.ANON_USER,
+) -> list[dict]:
     placeholders = ",".join("?" * len(EXCLUDED_SPORTS))
     with connect(db_path) as conn:
         rows = conn.execute(
@@ -236,22 +321,22 @@ def list_activities(db_path: Path, limit: int = 50, offset: int = 0) -> list[dic
                    rpe, feel, training_load, aerobic_te, anaerobic_te,
                    te_label, avg_cadence, elevation_gain, hr_zones_json
             FROM activities
-            WHERE sport NOT IN ({placeholders})
+            WHERE user_id = ? AND sport NOT IN ({placeholders})
             ORDER BY start_time DESC LIMIT ? OFFSET ?
             """,
-            (*EXCLUDED_SPORTS, limit, offset),
+            (user_id, *EXCLUDED_SPORTS, limit, offset),
         ).fetchall()
     return [dict(r) for r in rows]
 
 
-def get_activity(db_path: Path, activity_id: int) -> dict | None:
+def get_activity(db_path: Path, activity_id: int, user_id: str = config.ANON_USER) -> dict | None:
     """返回 {summary, hr_zones, detail}：
     summary 为列表行字段；hr_zones 为解析后区间数组；detail 优先完整明细，否则原始数据。
     """
     with connect(db_path) as conn:
         row = conn.execute(
-            "SELECT * FROM activities WHERE activity_id = ?",
-            (activity_id,),
+            "SELECT * FROM activities WHERE activity_id = ? AND user_id = ?",
+            (activity_id, user_id),
         ).fetchone()
     if not row:
         return None
@@ -264,14 +349,14 @@ def get_activity(db_path: Path, activity_id: int) -> dict | None:
     return {"summary": d, "hr_zones": zones, "track": track, "detail": detail}
 
 
-def list_daily(db_path: Path, days: int = 14) -> list[dict]:
+def list_daily(db_path: Path, days: int = 14, user_id: str = config.ANON_USER) -> list[dict]:
     with connect(db_path) as conn:
         rows = conn.execute(
             """
             SELECT date, steps, resting_hr, stress_avg, sleep_score
-            FROM daily_summaries ORDER BY date DESC LIMIT ?
+            FROM daily_summaries WHERE user_id = ? ORDER BY date DESC LIMIT ?
             """,
-            (days,),
+            (user_id, days),
         ).fetchall()
     return [dict(r) for r in rows]
 
@@ -291,20 +376,24 @@ def get_meta(db_path: Path, key: str) -> str | None:
     return row["value"] if row else None
 
 
-def save_advice(db_path: Path, date: str, summary: dict, content: str) -> None:
+def save_advice(
+    db_path: Path, date: str, summary: dict, content: str,
+    user_id: str = config.ANON_USER,
+) -> None:
     """按日期 upsert 一条 AI 建议（同一天覆盖旧内容，created_at 保留首次生成时间）。"""
     from datetime import datetime
     with connect(db_path) as conn:
         conn.execute(
             """
-            INSERT INTO advice (date, summary_json, content, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT(date) DO UPDATE SET
+            INSERT INTO advice (user_id, date, summary_json, content, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(user_id, date) DO UPDATE SET
                 summary_json = excluded.summary_json,
                 content = excluded.content,
                 updated_at = excluded.updated_at
             """,
             (
+                user_id,
                 date,
                 json.dumps(summary, ensure_ascii=False),
                 content,
@@ -314,12 +403,13 @@ def save_advice(db_path: Path, date: str, summary: dict, content: str) -> None:
         )
 
 
-def get_advice(db_path: Path, date: str) -> dict | None:
+def get_advice(db_path: Path, date: str, user_id: str = config.ANON_USER) -> dict | None:
     """取某天的建议，返回 {date, summary, content, created_at, updated_at} 或 None。"""
     with connect(db_path) as conn:
         row = conn.execute(
-            "SELECT date, summary_json, content, created_at, updated_at FROM advice WHERE date = ?",
-            (date,),
+            "SELECT date, summary_json, content, created_at, updated_at"
+            " FROM advice WHERE user_id = ? AND date = ?",
+            (user_id, date),
         ).fetchone()
     if not row:
         return None
@@ -332,11 +422,39 @@ def get_advice(db_path: Path, date: str) -> dict | None:
     }
 
 
-def list_advice_dates(db_path: Path, month: str) -> list[str]:
+def list_advice_dates(db_path: Path, month: str, user_id: str = config.ANON_USER) -> list[str]:
     """返回指定月份（YYYY-MM）有建议的日期列表，升序。"""
     with connect(db_path) as conn:
         rows = conn.execute(
-            "SELECT date FROM advice WHERE date LIKE ? ORDER BY date",
-            (f"{month}%",),
+            "SELECT date FROM advice WHERE user_id = ? AND date LIKE ? ORDER BY date",
+            (user_id, f"{month}%"),
         ).fetchall()
     return [r["date"] for r in rows]
+
+
+# ---- 二期：Garmin 账号绑定状态（token 目录在文件系统，库里只存邮箱与状态） ----
+
+
+def set_binding(db_path: Path, user_id: str, email: str) -> None:
+    from datetime import datetime
+    with connect(db_path) as conn:
+        conn.execute(
+            "INSERT INTO user_bindings(user_id, email, bound_at) VALUES(?, ?, ?) "
+            "ON CONFLICT(user_id) DO UPDATE SET email=excluded.email, "
+            "bound_at=excluded.bound_at",
+            (user_id, email, datetime.now().isoformat()),
+        )
+
+
+def get_binding(db_path: Path, user_id: str) -> dict | None:
+    with connect(db_path) as conn:
+        row = conn.execute(
+            "SELECT email, bound_at FROM user_bindings WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def delete_binding(db_path: Path, user_id: str) -> None:
+    with connect(db_path) as conn:
+        conn.execute("DELETE FROM user_bindings WHERE user_id = ?", (user_id,))

@@ -15,6 +15,7 @@ function fmtDuration(seconds) {
 
 Page({
   data: {
+    bound: true,
     summary: null,
     lastWeek: null,
     weekBars: [],
@@ -43,11 +44,13 @@ Page({
       request('/api/activities?limit=20'),
       request('/api/daily?days=7'),
       request('/api/analysis/weekly-trend'),
-    ]).then(([summary, acts, daily, trend]) => {
+      request('/api/garmin/bind'),
+    ]).then(([summary, acts, daily, trend, bind]) => {
       const weeks = summary.weekly_volume || []
       const trendWeeks = (trend && trend.weeks) || []
       const maxKm = Math.max(...trendWeeks.map((w) => w.distance_km), 1)
       this.setData({
+        bound: bind.bound,
         summary,
         lastWeek: weeks.length ? weeks[weeks.length - 1] : null,
         weekBars: trendWeeks.map((w) => ({
@@ -76,6 +79,10 @@ Page({
 
   openActivity(e) {
     wx.navigateTo({ url: '/pages/activity-detail/activity-detail?id=' + e.currentTarget.dataset.id })
+  },
+
+  goBind() {
+    wx.navigateTo({ url: '/pages/bind/bind' })
   },
 
   generateAdvice() {

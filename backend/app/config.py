@@ -17,6 +17,12 @@ GARMIN_IS_CN = os.getenv("GARMIN_IS_CN", "false").lower() == "true"
 GARMIN_TOKEN_DIR = Path(
     os.path.expanduser(os.getenv("GARMIN_TOKEN_DIR", "~/.garmin-coach/tokens"))
 )
+# 二期多用户：每个微信用户一个 token 子目录 <root>/<openid>；
+# AUTH_ENABLED=false 的本地/Web 场景统一归入匿名用户
+GARMIN_TOKENS_ROOT = Path(
+    os.path.expanduser(os.getenv("GARMIN_TOKENS_ROOT", "~/.garmin-coach/tokens"))
+)
+ANON_USER = "local-user"
 
 LLM_BASE_URL = os.getenv("LLM_BASE_URL", "https://api.openai.com/v1")
 LLM_API_KEY = os.getenv("LLM_API_KEY", "")

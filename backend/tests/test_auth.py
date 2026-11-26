@@ -73,11 +73,12 @@ def test_login_binds_first_openid():
     assert storage.get_meta(main.DB, "wechat_openid") == "openid-A"
 
 
-def test_login_rejects_second_openid():
+def test_login_allows_second_openid():
+    # 二期多用户：任何 openid 都可登录使用，首个 openid 仅记为 owner
     _login("openid-A")
     with _wx_login("openid-B"):
         r = client.post("/api/wechat/login", json={"code": "any"})
-    assert r.status_code == 403
+    assert r.status_code == 200
 
 
 def test_login_invalid_code():
@@ -97,11 +98,12 @@ def test_api_requires_token():
     assert client.get("/api/activities", headers={"Authorization": "Bearer garbage"}).status_code == 401
 
 
-def test_wrong_openid_forbidden():
+def test_other_openid_allowed():
+    # 二期多用户：非 owner 的 openid 持有有效 token 即可访问
     token = _login("openid-A")
     storage.set_meta(main.DB, "wechat_openid", "openid-B")
     r = client.get("/api/activities", headers={"Authorization": f"Bearer {token}"})
-    assert r.status_code == 403
+    assert r.status_code == 200
 
 
 def test_health_public_when_enabled():

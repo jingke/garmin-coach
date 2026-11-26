@@ -53,12 +53,16 @@ Page({
     const now = new Date()
     const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
 
+    // 周数以该行的周一为准（ISO 周以周四归年）；周一恒在第 1 列，
+    // 其日期 = 2 - 1号星期（周日开头时为 -5，即上月日期），JS Date 自动处理跨月
+    const monday0 = firstDay.getDay() === 0 ? -5 : 2 - firstDay.getDay()
+
     const weeks = []
     for (let i = 0; i < cells.length; i += 7) {
       const row = cells.slice(i, i + 7)
       const firstDom = row.find((d) => d !== null)
       weeks.push({
-        weekNum: firstDom ? isoWeek(new Date(year, month - 1, firstDom)) : '',
+        weekNum: firstDom ? isoWeek(new Date(year, month - 1, monday0 + i)) : '',
         days: row.map((d) => {
           if (!d) return null
           const dateStr = `${year}-${pad(month)}-${pad(d)}`

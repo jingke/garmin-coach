@@ -1,7 +1,12 @@
 <view class="page">
+  <view class="card bind-guide" wx:if="{{!bound}}" bindtap="goBind">
+    <view class="bind-guide-title">还未绑定 Garmin 账号</view>
+    <view class="bind-guide-sub">点这里绑定自己的账号，同步你的训练数据 →</view>
+  </view>
+
   <view class="actions">
     <button class="btn btn-success" size="mini" disabled="{{loading}}" bindtap="generateAdvice">生成建议</button>
-    <button class="btn btn-primary" size="mini" disabled="{{loading}}" bindtap="doSync">同步 Garmin</button>
+    <button class="btn btn-primary" size="mini" disabled="{{loading || !bound}}" bindtap="doSync">同步 Garmin</button>
   </view>
 
   <view class="message" wx:if="{{message}}">{{message}}</view>

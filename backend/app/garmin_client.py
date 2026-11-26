@@ -2,14 +2,40 @@
 
 garminconnect 0.3.x 自带 token 缓存：login(tokenstore) 能恢复就恢复，
 否则完整登录并自动把 token 写回 tokenstore，避免频繁触发风控。
-中国区账号需 is_cn=True。
+中国区账号需 is_cn=True。二期起 token 按用户分目录：<root>/<openid>。
 """
+import re
 import types
+from pathlib import Path
 
 from garminconnect import Garmin
 from garminconnect import client as gc_client
 
 from . import config
+
+
+class NotBoundError(RuntimeError):
+    """当前用户还没有绑定 Garmin 账号（无可用 token）。"""
+
+
+def user_token_dir(user_id: str) -> Path:
+    safe = re.sub(r"[^A-Za-z0-9_-]", "_", user_id)
+    return config.GARMIN_TOKENS_ROOT / safe
+
+
+def _has_tokens(path: Path) -> bool:
+    return path.is_dir() and any(path.glob("*.json"))
+
+
+def resolve_token_dir(user_id: str, allow_legacy: bool = False) -> Path:
+    """优先按用户目录；allow_legacy 时老部署的单用户目录作兜底（升级免重登）。
+    兜底只能给 owner/匿名本地用户，否则会把管理员数据同步给未绑定用户。"""
+    user_dir = user_token_dir(user_id)
+    if _has_tokens(user_dir):
+        return user_dir
+    if allow_legacy and _has_tokens(config.GARMIN_TOKEN_DIR):
+        return config.GARMIN_TOKEN_DIR
+    raise NotBoundError("尚未绑定 Garmin 账号")
 
 
 def _patch_cn_endpoints() -> None:
@@ -21,25 +47,38 @@ def _patch_cn_endpoints() -> None:
     gc_client.DI_TOKEN_URL = "https://diauth.garmin.cn/di-oauth2-service/oauth/token"
 
 
-def get_client() -> Garmin:
-    if not config.GARMIN_EMAIL or not config.GARMIN_PASSWORD:
-        raise RuntimeError(
-            "未配置 GARMIN_EMAIL / GARMIN_PASSWORD，请先在 backend/.env 中填写"
-        )
+def _build_client(email: str | None = None, password: str | None = None) -> Garmin:
     if config.GARMIN_IS_CN:
         _patch_cn_endpoints()
-    client = Garmin(
-        email=config.GARMIN_EMAIL,
-        password=config.GARMIN_PASSWORD,
-        is_cn=config.GARMIN_IS_CN,
-    )
+    client = Garmin(email=email, password=password, is_cn=config.GARMIN_IS_CN)
     # 中国区：移动登录策略依赖不存在的 mobile.integration.garmin.cn，
     # 只会白等超时，直接跳过（仅剩的门户策略走 connect.garmin.cn，可正常建立会话）
     if config.GARMIN_IS_CN:
         _skip_mobile_strategies(client)
-    # 有缓存 token 则直接恢复会话；否则完整登录并把 token 写回 token_dir
-    client.login(str(config.GARMIN_TOKEN_DIR))
     return client
+
+
+def get_client(user_id: str = config.ANON_USER, allow_legacy: bool = False) -> Garmin:
+    """从当前用户的 token 缓存恢复会话；没有 token 抛 NotBoundError。"""
+    token_dir = resolve_token_dir(user_id, allow_legacy)
+    client = _build_client()
+    client.login(str(token_dir))
+    return client
+
+
+def login_with_credentials(email: str, password: str, user_id: str) -> Garmin:
+    """绑定流程：用账号密码完整登录，token 写入该用户的专属目录。"""
+    token_dir = user_token_dir(user_id)
+    token_dir.mkdir(parents=True, exist_ok=True)
+    client = _build_client(email, password)
+    client.login(str(token_dir))
+    return client
+
+
+def drop_tokens(user_id: str) -> None:
+    """解绑：删除该用户的 token 目录。"""
+    import shutil
+    shutil.rmtree(user_token_dir(user_id), ignore_errors=True)
 
 
 def _skip_mobile_strategies(client: Garmin) -> None:

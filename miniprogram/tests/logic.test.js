@@ -36,18 +36,17 @@ function makeCtx(initial = {}) {
   }
 }
 
-// 触发最近一次 wx.request 成功并返回数据
-function flushRequest(payload) {
+// 触发最近一次 wx.request 成功并返回数据；await 它让 Promise 微任务先跑完
+async function flushRequest(payload) {
   const req = wxRequests.pop()
   req.success({ statusCode: 200, data: payload })
+  await Promise.resolve()
+  await Promise.resolve()
 }
 
 let passed = 0
-function test(name, fn) {
-  fn()
-  passed += 1
-  console.log('ok -', name)
-}
+const queue = []
+function test(name, fn) { queue.push([name, fn]) }
 
 // ---- 日历网格 ----
 test('2026年9月：9/1 周二，前两个格子为空，共 5 行', () => {
@@ -102,24 +101,24 @@ test('shiftMonth 跨年：2026/12 +1 → 2027/1', () => {
   assert.strictEqual(refreshCalls.length, 1)
 })
 
-test('点按无建议日期提示暂无建议；有建议日期弹层显示', () => {
+test('点按无建议日期提示暂无建议；有建议日期弹层显示', async () => {
   const ctx = makeCtx({ year: 2026, month: 9 })
   ctx.onDayTap({ currentTarget: { dataset: { date: '2026-09-15', hasAdvice: false } } })
   assert.ok(toastTitles.includes('暂无建议'))
 
   ctx.onDayTap({ currentTarget: { dataset: { date: '2026-09-15', hasAdvice: true } } })
-  flushRequest({ date: '2026-09-15', advice: '建议内容', updated_at: '2026-09-15 10:00:00' })
+  await flushRequest({ date: '2026-09-15', advice: '建议内容', updated_at: '2026-09-15 10:00:00' })
   assert.strictEqual(ctx.data.popup.advice, '建议内容')
   ctx.closePopup()
   assert.strictEqual(ctx.data.popup, null)
 })
 
-test('生成建议后刷新日历并弹出今日建议', () => {
+test('生成建议后刷新日历并弹出今日建议', async () => {
   const ctx = makeCtx({ year: 2026, month: 9 })
   const refreshCalls = []
   ctx.refresh = () => refreshCalls.push(1)
   ctx.generateAdvice()
-  flushRequest({ date: '2026-09-15', advice: '新建议', summary: {}, updated_at: '2026-09-15 12:00:00' })
+  await flushRequest({ date: '2026-09-15', advice: '新建议', summary: {}, updated_at: '2026-09-15 12:00:00' })
   assert.strictEqual(refreshCalls.length, 1)
   assert.strictEqual(ctx.data.popup.advice, '新建议')
   assert.strictEqual(ctx.data.loading, false)
@@ -130,16 +129,16 @@ global.Page = (cfg) => { captured = cfg }
 require('../pages/dashboard/dashboard.js')
 const dashboard = captured
 
-test('仪表盘：活动字段格式化', () => {
+test('仪表盘：活动字段格式化', async () => {
   const ctx = {
     ...dashboard,
     data: { ...dashboard.data },
     setData(patch) { this.data = { ...this.data, ...patch } },
   }
   // 模拟 loadAll 的 Promise 链路：直接验证 request 调用后的映射逻辑
-  dashboard.onShow.call(ctx) // 触发 loadAll → wx.request 记录 3 个请求
-  assert.strictEqual(wxRequests.length, 3)
-  const [summaryReq, actsReq] = [wxRequests[0], wxRequests[1]]
+  dashboard.onShow.call(ctx) // 触发 loadAll → wx.request 记录 5 个请求
+  assert.strictEqual(wxRequests.length, 5)
+  const [summaryReq, actsReq, dailyReq, trendReq, bindReq] = wxRequests
   wxRequests.length = 0
   summaryReq.success({
     statusCode: 200,
@@ -161,8 +160,16 @@ test('仪表盘：活动字段格式化', () => {
       ],
     },
   })
+  dailyReq.success({ statusCode: 200, data: { items: [] } })
+  trendReq.success({ statusCode: 200, data: { weeks: [], zones: [] } })
+  bindReq.success({ statusCode: 200, data: { bound: true, email: 'a@b.com' } })
+  // 等 Promise.all 微任务跑完再断言
+  await Promise.resolve()
+  await Promise.resolve()
+  await Promise.resolve()
   const d = ctx.data
   assert.strictEqual(d.lastWeek.week, '2026-W39')
+  assert.strictEqual(d.bound, true)
   assert.strictEqual(d.activities[0].km, '5.00')
   assert.strictEqual(d.activities[0].dur, '25m')
   assert.strictEqual(d.activities[0].pace, "5'00\"")
@@ -171,4 +178,14 @@ test('仪表盘：活动字段格式化', () => {
   assert.strictEqual(d.loading, false)
 })
 
-console.log(`\n${passed} passed, 0 failed`)
+;(async () => {
+  for (const [name, fn] of queue) {
+    await fn()
+    passed += 1
+    console.log('ok -', name)
+  }
+  console.log(`\n${passed} passed, 0 failed`)
+})().catch((e) => {
+  console.error(e)
+  process.exit(1)
+})
