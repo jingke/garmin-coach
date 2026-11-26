@@ -1,61 +1,51 @@
-# 商用化 v2（一期）技术方案
+# 二期多用户自助绑定 架构方案
 
 ## 方案概述
-纯增量改动：后端加 1 个接口 + 2 处加固，小程序加 1 个页面 + 2 处增强。
-复用现有 analysis/storage 纯函数模式；不引入新依赖；Web 前端不动
-（它未使用 /api/activities/{id}，改响应形状无兼容风险）。
-发现：US3（建议日历页）此前已实现，本期零改动。
+业务表加 `user_id` 维度（daily/advice 重建为复合主键），新增 `user_bindings`
+表记录绑定状态；Garmin token 按用户分目录存储（复用 garminconnect tokenstore
+文件机制）；auth 放开为「任意 openid 可用」，路由经依赖注入拿当前用户；
+小程序加绑定页并在未绑定时引导。
 
 ## 改动清单
 
-| 文件 | 改什么 | 覆盖验收 |
-|---|---|---|
-| backend/app/analysis.py | 新增 `weekly_zone_distribution(acts, weeks=4)`：按 ISO 周聚合跑步 hr_zones_json 分钟数/占比 | US1 区间分布 |
-| backend/app/main.py | 新增 `GET /api/analysis/weekly-trend?weeks=12`（weekly_volume 尾部 N 周 + 最近 4 周 zone 分布）；sync 调 service 重试版 | US1 |
-| backend/app/service.py | `is_network_error()` + `_with_retry()`（最多 2 次退避，仅网络类异常）；sync_all 三个子步骤套用 | US4 重试 |
-| backend/app/ratelimit.py | 新增内存滑动窗口限流依赖 `RateLimiter(per_minute=20)`，超限 429 | US4 限流 |
-| backend/app/main.py | /api/wechat/login 与 POST /api/coach/advice 挂限流依赖 | US4 限流 |
-| backend/app/storage.py + main.py | get_activity 返回改为 `{summary: 行字段, hr_zones: 解析后数组, detail: 原 detail_json/raw_json}` | US2 详情 |
-| miniprogram/utils/request.js | 401 时 await app.login() 后重放原请求一次，仍 401 才 reject | US4 自动重登 |
-| miniprogram/pages/dashboard/* | 新增周跑量柱状图（WXML view 条）+ 最近 4 周心率区间堆叠条；活动项可点击跳详情 | US1/US2 |
-| miniprogram/pages/activity-detail/* | 新页面：详情字段 + 心率区间条 + TE + 「AI 点评」按钮（POST advice 展示，空态文案） | US2 |
-| miniprogram/app.json | 注册 activity-detail 页 | US2 |
+| 文件 | 改什么 |
+|---|---|
+| backend/app/config.py | 新增 `GARMIN_TOKENS_ROOT`（默认 `~/.garmin-coach/tokens`，其下按 openid 分目录）；`ANON_USER="local-user"` |
+| backend/app/storage.py | 三表加 user_id：activities 加列+索引；daily_summaries/advice 重建为 `(user_id, date)` 复合主键并回填存量（user_id=meta wechat_openid，无则 ANON_USER）；新增 `user_bindings(user_id PK, email, bound_at)`；所有读写函数加 `user_id` 形参（默认 ANON_USER，旧测试零改动） |
+| backend/app/garmin_client.py | `get_client(user_id)`：token 目录改为 root/<openid>；目录不存在/无 token 抛 `NotBoundError`；CN patch、跳过 mobile 策略不变 |
+| backend/app/auth.py | 删除「首个 openid 绑定为唯一 owner」403 逻辑；新增 FastAPI 依赖 `current_user(request)->str`（AUTH_ENABLED=false 时返回 ANON_USER）；存量 owner 仍作企业微信通道的 user_id |
+| backend/app/service.py | `sync_all/sync_activities/sync_daily/sync_activity_details/sync_activity_tracks` 全部加 `user_id` 透传到 storage |
+| backend/app/main.py | 数据路由全部注入 `current_user` 并下传；新增 `POST /api/garmin/bind`（run_in_threadpool 登录，成功写 user_bindings，密码即用即弃）、`GET /api/garmin/bind`（状态+邮箱）、`DELETE /api/garmin/bind`（删 token 目录+bindings 行）；`/api/sync` 未绑定返回 428；企业微信通道内部解析 owner openid 作为 user_id |
+| miniprogram/app.json + pages/bind/* | 新绑定页（邮箱/密码表单、绑定状态、解绑二次确认） |
+| miniprogram/utils/api.js | 加 `bindGarmin/getBindStatus/unbindGarmin` |
+| miniprogram/pages/dashboard、dailies | onShow 查绑定状态：未绑定显示引导卡片跳绑定页，同步按钮禁用 |
 
 ## 接口/数据结构变化
-
-`GET /api/analysis/weekly-trend?weeks=12` →
-```json
-{"weeks": [{"week": "2026-W44", "distance_km": 27.3, "duration_min": 180.0, "count": 4}],
- "zones": [{"week": "2026-W44", "minutes": {"Z1": 60.0}, "pct": {"Z1": 50.0}}]}
-```
-- `weeks` 为升序尾部 N 周（默认 12，上限 26）；`zones` 固定最近 4 周、仅跑步、无数据时为空数组
-
-`GET /api/activities/{id}` 响应形状改为 `{summary, hr_zones, detail}`（Web 前端无调用方）
-- `summary`：列表同名字段（含 te_label、hr_zones_json 原样保留）
-- `hr_zones`：`[{"zoneNumber":1,"secsInZone":1234,...}]` 或 null
-
-429：`{"detail": "请求过于频繁，请稍后再试"}`，带 `Retry-After`
+- `POST /api/garmin/bind {email,password}` → 200 `{bound:true}`；401 凭证错误；
+  403 需 2FA/风控（提示官网解锁）；502 网络失败。409 已绑定。
+- `GET /api/garmin/bind` → `{bound:bool, email?:str}`；`DELETE` → 204。
+- `/api/sync` 未绑定 → 428 `{detail:"请先在「我的」页绑定 Garmin 账号"}`。
+- 表：activities +user_id TEXT+索引；daily_summaries/advice 主键改
+  `(user_id, date)`；新表 user_bindings。迁移在 `init_db` 内幂等完成。
 
 ## 风险与决策
-- 限流是单进程内存实现：uvicorn 单进程够用，多副本需换 Redis——二期再说。
-- 重试仅对网络类异常（SSLError/Timeout/ConnectionError/requests/curl_cffi RequestException），
-  业务异常（登录失败 400）不重试。放弃方案：整函数级盲重试（会放大限流风险）。
-- 图表用 WXML view 画条，不引 echarts：省包体积、避免兼容坑；柱状图仅展示量级。
-- hr_zones_json 只有跑步类且有明细的活动才有，前端必须容忍 zones 为空。
+- token 选「按用户文件目录」而非 DB blob：garminconnect 原生写文件，零改动；
+  放弃 DB 存储（需自实现 tokenstore 序列化，收益小）。
+- 密码不落库、不进日志；只存 email（user_bindings）用于状态展示。
+- Garmin 登录是阻塞网络调用，必须 run_in_threadpool，避免卡 event loop。
+- 存量单 token 目录（GARMIN_TOKEN_DIR 旧文件）迁移到 owner 用户目录，保证
+  现有部署升级后无需重新登录。
 
 ## 测试策略
-- 新增 test_analysis.py 用例：weekly_zone_distribution 分周聚合、占比、空数据
-- 新增 test_service.py 用例：网络异常重试 2 次后成功、业务异常不重试
-- 新增 test_ratelimit.py：21 次连打登录/建议 → 第 21 次 429
-- 新增 test_main_api 用例：weekly-trend 尾部裁剪、activity 详情新形状
-- 小程序侧：pytest 不适用，用 devtools automator 截图人工验证（dashboard 图表、详情页、401 重放）
+- 新增 tests/test_multiuser.py：双用户写入/读取隔离、跨用户访问 404、
+  旧库迁移回填 user_id、bind 成功/凭证错/网络错（mock garminconnect）、
+  sync 未绑定 428、第二个 openid 登录不再 403。
+- 现有 67 个测试因 user_id 默认值保持全绿；前端 `npm run build` 不变。
 
-## 任务清单（每任务可独立验证，建议各 1 commit）
-- T1 analysis.weekly_zone_distribution + 单测
-- T2 main.py weekly-trend 接口 + 接口测试
-- T3 service 重试 + 单测
-- T4 ratelimit + 挂载 + 单测
-- T5 storage.get_activity 新形状 + 单测
-- T6 request.js 401 重放（devtools automator 验证）
-- T7 dashboard 图表 + 活动可点击（截图验证）
-- T8 activity-detail 页 + app.json 注册（截图验证）
+## 任务清单（PLAN）
+- T1 storage：user_bindings 表 + 三表 user_id 迁移与读写函数签名
+- T2 config + garmin_client：GARMIN_TOKENS_ROOT、get_client(user_id)、NotBoundError
+- T3 auth：放开 owner 限制 + current_user 依赖
+- T4 main/service：bind 三接口 + 路由注入 user_id + sync 428
+- T5 小程序：绑定页 + api.js + 未绑定引导
+- T6 测试：test_multiuser.py 全量用例 + 旧测试全绿

@@ -2,7 +2,8 @@
   "pages": [
     "pages/dashboard/dashboard",
     "pages/calendar/calendar",
-    "pages/activity-detail/activity-detail"
+    "pages/activity-detail/activity-detail",
+    "pages/bind/bind"
   ],
   "window": {
     "navigationBarBackgroundColor": "#020617",

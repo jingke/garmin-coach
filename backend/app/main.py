@@ -6,8 +6,9 @@ from datetime import date as date_cls
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.concurrency import run_in_threadpool
 
-from . import analysis, auth, coach, config, ratelimit, service, storage, wechat_mp, wecom
+from . import analysis, auth, coach, config, garmin_client, ratelimit, service, storage, wechat_mp, wecom
 
 app = FastAPI(
     title="Garmin Coach API",
@@ -141,10 +142,22 @@ async def wecom_callback(
 
 
 @app.post("/api/sync")
-def sync(activity_limit: int = Query(50, le=200), daily_days: int = Query(14, le=60)):
+def sync(
+    activity_limit: int = Query(50, le=200),
+    daily_days: int = Query(14, le=60),
+    user_id: str = Depends(auth.current_user),
+):
     """从 Garmin 拉取最新数据落库。注意：别频繁调用（Garmin 有限流）。"""
+    # 老部署的单 token 目录只允许 owner（或本地匿名用户）兜底使用，
+    # 避免未绑定用户拿到管理员的 Garmin 会话
+    owner = storage.get_meta(DB, "wechat_openid")
+    allow_legacy = user_id == config.ANON_USER or (owner is not None and user_id == owner)
     try:
-        return service.sync_all(DB, activity_limit, daily_days)
+        client = garmin_client.get_client(user_id, allow_legacy=allow_legacy)
+    except garmin_client.NotBoundError:
+        raise HTTPException(status_code=428, detail="请先绑定 Garmin 账号（仪表盘顶部引导入口）")
+    try:
+        return service.sync_all(DB, activity_limit, daily_days, client=client, user_id=user_id)
     except RuntimeError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
@@ -152,34 +165,38 @@ def sync(activity_limit: int = Query(50, le=200), daily_days: int = Query(14, le
 
 
 @app.get("/api/activities")
-def activities(limit: int = Query(50, le=200), offset: int = Query(0, ge=0)):
-    return {"items": storage.list_activities(DB, limit, offset)}
+def activities(
+    limit: int = Query(50, le=200),
+    offset: int = Query(0, ge=0),
+    user_id: str = Depends(auth.current_user),
+):
+    return {"items": storage.list_activities(DB, limit, offset, user_id)}
 
 
 @app.get("/api/activities/{activity_id}")
-def activity_detail(activity_id: int):
-    raw = storage.get_activity(DB, activity_id)
+def activity_detail(activity_id: int, user_id: str = Depends(auth.current_user)):
+    raw = storage.get_activity(DB, activity_id, user_id)
     if raw is None:
         raise HTTPException(status_code=404, detail="活动不存在")
     return raw
 
 
 @app.get("/api/daily")
-def daily(days: int = Query(14, le=90)):
-    return {"items": storage.list_daily(DB, days)}
+def daily(days: int = Query(14, le=90), user_id: str = Depends(auth.current_user)):
+    return {"items": storage.list_daily(DB, days, user_id)}
 
 
 @app.get("/api/analysis/summary")
-def analysis_summary():
-    acts = storage.list_activities(DB, limit=200)
-    daily_rows = storage.list_daily(DB, days=30)
+def analysis_summary(user_id: str = Depends(auth.current_user)):
+    acts = storage.list_activities(DB, limit=200, user_id=user_id)
+    daily_rows = storage.list_daily(DB, days=30, user_id=user_id)
     return analysis.summarize(acts, daily_rows)
 
 
 @app.get("/api/analysis/weekly-trend")
-def weekly_trend(weeks: int = Query(12, ge=1, le=26)):
+def weekly_trend(weeks: int = Query(12, ge=1, le=26), user_id: str = Depends(auth.current_user)):
     """近 N 周训练量趋势 + 最近 4 周心率区间分布（仪表盘图表数据源）。"""
-    acts = storage.list_activities(DB, limit=500)
+    acts = storage.list_activities(DB, limit=500, user_id=user_id)
     all_weeks = analysis.weekly_volume(acts)
     return {
         "weeks": all_weeks[-weeks:],
@@ -188,15 +205,15 @@ def weekly_trend(weeks: int = Query(12, ge=1, le=26)):
 
 
 @app.post("/api/coach/advice", dependencies=[Depends(advice_limiter.dependency("advice"))])
-def coach_advice():
+def coach_advice(user_id: str = Depends(auth.current_user)):
     """生成 AI 建议：总是调 LLM 生成新建议并按日期存档（当天已有则覆盖）。
 
     每次点击都拿到基于最新数据的分析；created_at 保留首次生成时间，
     updated_at 记录最近一次生成。历史可通过 GET /api/coach/advice?date= 与日历视图检索。
     """
     today = date_cls.today().isoformat()
-    acts = storage.list_activities(DB, limit=200)
-    daily_rows = storage.list_daily(DB, days=30)
+    acts = storage.list_activities(DB, limit=200, user_id=user_id)
+    daily_rows = storage.list_daily(DB, days=30, user_id=user_id)
     if not acts and not daily_rows:
         raise HTTPException(status_code=400, detail="还没有数据，请先 POST /api/sync")
     summary = analysis.summarize(acts, daily_rows)
@@ -206,15 +223,15 @@ def coach_advice():
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"LLM 调用失败: {e}")
-    storage.save_advice(DB, today, summary, advice)
-    row = storage.get_advice(DB, today)
+    storage.save_advice(DB, today, summary, advice, user_id)
+    row = storage.get_advice(DB, today, user_id)
     return {"date": today, "summary": summary, "advice": advice, "updated_at": row["updated_at"]}
 
 
 @app.get("/api/coach/advice")
-def get_advice_by_date(date: str):
+def get_advice_by_date(date: str, user_id: str = Depends(auth.current_user)):
     """取指定日期的 AI 建议。"""
-    row = storage.get_advice(DB, date)
+    row = storage.get_advice(DB, date, user_id)
     if not row:
         raise HTTPException(status_code=404, detail="该日期暂无 AI 建议")
     return {
@@ -226,7 +243,59 @@ def get_advice_by_date(date: str):
 
 
 @app.get("/api/coach/advice/calendar")
-def advice_calendar(month: str):
+def advice_calendar(month: str, user_id: str = Depends(auth.current_user)):
     """返回指定月份（YYYY-MM）有 AI 建议的日期列表。"""
-    dates = storage.list_advice_dates(DB, month)
+    dates = storage.list_advice_dates(DB, month, user_id)
     return {"month": month, "dates": dates}
+
+
+# ---- 二期：Garmin 账号自助绑定 ----
+
+
+def _classify_bind_error(e: Exception) -> HTTPException:
+    """登录失败归类：凭证错 401；2FA/风控 403（提示官网解锁）；其余 502。"""
+    msg = str(e)
+    from garminconnect import GarminConnectAuthenticationError
+
+    if isinstance(e, GarminConnectAuthenticationError):
+        return HTTPException(status_code=401, detail="Garmin 凭证错误，请检查账号密码")
+    if "429" in msg or "too many" in msg.lower() or "captcha" in msg.lower():
+        return HTTPException(
+            status_code=403, detail="触发 Garmin 风控/验证码，请先在 Garmin 官网登录解锁后再试"
+        )
+    return HTTPException(status_code=502, detail=f"Garmin 登录失败: {msg[:200]}")
+
+
+@app.post("/api/garmin/bind", dependencies=[Depends(login_limiter.dependency("bind"))])
+async def garmin_bind(body: dict, user_id: str = Depends(auth.current_user)):
+    """自助绑定：账号密码完整登录（阻塞网络调用放线程池），token 落用户专属目录。
+    密码即用即弃，不写库不写日志。"""
+    if storage.get_binding(DB, user_id):
+        raise HTTPException(status_code=409, detail="已绑定，请先解绑再更换账号")
+    email = (body or {}).get("email", "").strip()
+    password = (body or {}).get("password", "")
+    if not email or not password:
+        raise HTTPException(status_code=400, detail="缺少 email / password")
+    try:
+        await run_in_threadpool(
+            garmin_client.login_with_credentials, email, password, user_id
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise _classify_bind_error(e)
+    storage.set_binding(DB, user_id, email)
+    return {"bound": True, "email": email}
+
+
+@app.get("/api/garmin/bind")
+def garmin_bind_status(user_id: str = Depends(auth.current_user)):
+    row = storage.get_binding(DB, user_id)
+    return {"bound": bool(row), "email": row["email"] if row else None}
+
+
+@app.delete("/api/garmin/bind")
+def garmin_unbind(user_id: str = Depends(auth.current_user)):
+    storage.delete_binding(DB, user_id)
+    garmin_client.drop_tokens(user_id)
+    return Response(status_code=204)

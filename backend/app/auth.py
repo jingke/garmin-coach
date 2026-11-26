@@ -2,7 +2,7 @@
 
 - wx.login 的 code 经微信 jscode2session 接口换 openid
 - 轻量 HMAC-SHA256 token（标准库实现，无 JWT 依赖），有效期 30 天
-- 首个登录的 openid 自动绑定（meta 表 wechat_openid），其他人 403
+- 二期起任意 openid 均可使用；首个登录的 openid 记为 owner（企业微信通道用）
 - AUTH_ENABLED=false 时全部放行
 """
 from __future__ import annotations
@@ -97,12 +97,9 @@ def exchange_code(code: str) -> str:
 
 
 def bind_or_check_openid(db_path, openid: str) -> None:
-    """首个 openid 自动绑定；已绑定时仅允许同一 openid。"""
-    bound = storage.get_meta(db_path, "wechat_openid")
-    if bound is None:
+    """记录首个 openid 为 owner（企业微信通道归属用户）；不再拒绝其他用户。"""
+    if storage.get_meta(db_path, "wechat_openid") is None:
         storage.set_meta(db_path, "wechat_openid", openid)
-    elif bound != openid:
-        raise HTTPException(status_code=403, detail="未授权使用")
 
 
 def require_auth(request: Request) -> None:
@@ -114,5 +111,15 @@ def require_auth(request: Request) -> None:
     openid = verify_token(token) if token else None
     if not openid:
         raise HTTPException(status_code=401, detail="未登录或 token 无效")
-    if openid != storage.get_meta(DB, "wechat_openid"):
-        raise HTTPException(status_code=403, detail="未授权使用")
+
+
+def current_user(request: Request) -> str:
+    """数据路由依赖：返回当前用户 id（openid）；鉴权关闭时归匿名用户。"""
+    if not config.AUTH_ENABLED:
+        return config.ANON_USER
+    header = request.headers.get("Authorization", "")
+    token = header[7:].strip() if header.startswith("Bearer ") else ""
+    openid = verify_token(token) if token else None
+    if not openid:
+        raise HTTPException(status_code=401, detail="未登录或 token 无效")
+    return openid

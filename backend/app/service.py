@@ -42,23 +42,27 @@ def _with_retry(fn):
             time.sleep(delay)
 
 
-def sync_activities(db_path, client=None, limit: int = 50) -> int:
+def sync_activities(
+    db_path, client=None, limit: int = 50, user_id: str = storage.config.ANON_USER
+) -> int:
     """client 不传则自建（单独调用时用；sync_all 会传共享 client）。"""
     client = client or get_client()
     activities = client.get_activities(0, limit)
     for a in activities:
-        storage.upsert_activity(db_path, a)
+        storage.upsert_activity(db_path, a, user_id)
     return len(activities)
 
 
-def sync_activity_details(db_path, client=None, limit: int = 50) -> dict:
+def sync_activity_details(
+    db_path, client=None, limit: int = 50, user_id: str = storage.config.ANON_USER
+) -> dict:
     """增量回填活动明细（训练效应/RPE/心率区间）。
 
     每个活动需要 2 次 API 调用（详情 + 心率区间），所以只补缺失的，
     单次同步最多补 limit 个，避免触发 Garmin 限流。单条失败不阻塞整体。
     """
     client = client or get_client()
-    ids = storage.list_activities_without_details(db_path, limit)
+    ids = storage.list_activities_without_details(db_path, limit, user_id)
     synced, failed = 0, 0
     for aid in ids:
         try:
@@ -67,7 +71,7 @@ def sync_activity_details(db_path, client=None, limit: int = 50) -> dict:
                 hr_zones = client.get_activity_hr_in_timezones(aid) or None
             except Exception:
                 hr_zones = None  # 心率区间接口对部分活动类型不可用，不阻塞
-            storage.update_activity_details(db_path, aid, detail, hr_zones)
+            storage.update_activity_details(db_path, aid, detail, hr_zones, user_id)
             synced += 1
         except Exception as e:
             logger.warning("活动 %s 明细拉取失败: %s", aid, e)
@@ -75,7 +79,9 @@ def sync_activity_details(db_path, client=None, limit: int = 50) -> dict:
     return {"details_synced": synced, "details_failed": failed}
 
 
-def sync_daily(db_path, client=None, days: int = 14) -> int:
+def sync_daily(
+    db_path, client=None, days: int = 14, user_id: str = storage.config.ANON_USER
+) -> int:
     client = client or get_client()
     today = date.today()
     synced = 0
@@ -87,7 +93,7 @@ def sync_daily(db_path, client=None, days: int = 14) -> int:
         except Exception:
             sleep = None  # 睡眠接口偶尔失败，不阻塞整体同步
         if stats:
-            storage.upsert_daily(db_path, d, stats, sleep)
+            storage.upsert_daily(db_path, d, stats, sleep, user_id)
             synced += 1
     return synced
 
@@ -109,18 +115,20 @@ def parse_gpx_points(gpx_bytes: bytes, max_points: int = TRACK_MAX_POINTS) -> li
     return pts[::stride]
 
 
-def sync_activity_tracks(db_path, client=None, limit: int = 50) -> dict:
+def sync_activity_tracks(
+    db_path, client=None, limit: int = 50, user_id: str = storage.config.ANON_USER
+) -> dict:
     """增量回填轨迹（GPX）。室内/无 GPS 活动返回空 GPX，写空数组标记已处理。
 
     单条失败不阻塞整体（与明细回填同一套容错）。
     """
     client = client or get_client()
-    ids = storage.list_activities_without_track(db_path, limit)
+    ids = storage.list_activities_without_track(db_path, limit, user_id)
     synced, failed = 0, 0
     for aid in ids:
         try:
             gpx = client.download_activity(str(aid), client.ActivityDownloadFormat.GPX)
-            storage.update_activity_track(db_path, aid, parse_gpx_points(gpx))
+            storage.update_activity_track(db_path, aid, parse_gpx_points(gpx), user_id)
             synced += 1
         except Exception as e:
             logger.warning("活动 %s 轨迹拉取失败: %s", aid, e)
@@ -128,13 +136,16 @@ def sync_activity_tracks(db_path, client=None, limit: int = 50) -> dict:
     return {"tracks_synced": synced, "tracks_failed": failed}
 
 
-def sync_all(db_path, activity_limit: int = 50, daily_days: int = 14, client=None) -> dict:
-    # 整个同步共用同一个 client，只登录/恢复一次 token
-    client = client or get_client()
+def sync_all(
+    db_path, activity_limit: int = 50, daily_days: int = 14, client=None,
+    user_id: str = storage.config.ANON_USER,
+) -> dict:
+    # 整个同步共用同一个 client，只登录/恢复一次 token（client 由调用方按用户建好传入）
+    client = client or get_client(user_id)
     # 各子步骤独立重试：失败的那步重跑，已成功的不重复拉取
-    n_act = _with_retry(lambda: sync_activities(db_path, client, activity_limit))
-    n_detail = _with_retry(lambda: sync_activity_details(db_path, client, activity_limit))
-    n_track = sync_activity_tracks(db_path, client, activity_limit)
-    n_daily = _with_retry(lambda: sync_daily(db_path, client, daily_days))
+    n_act = _with_retry(lambda: sync_activities(db_path, client, activity_limit, user_id))
+    n_detail = _with_retry(lambda: sync_activity_details(db_path, client, activity_limit, user_id))
+    n_track = sync_activity_tracks(db_path, client, activity_limit, user_id)
+    n_daily = _with_retry(lambda: sync_daily(db_path, client, daily_days, user_id))
     storage.set_meta(db_path, "last_sync", datetime.now().isoformat())
     return {"activities_synced": n_act, "daily_synced": n_daily, **n_detail, **n_track}

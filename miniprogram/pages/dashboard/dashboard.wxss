@@ -142,3 +142,6 @@
   color: #64748b;
   padding: 20rpx 0;
 }
+.bind-guide { border-color: #10b981; }
+.bind-guide-title { font-size: 30rpx; font-weight: 600; margin-bottom: 8rpx; }
+.bind-guide-sub { font-size: 24rpx; color: #94a3b8; }

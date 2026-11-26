@@ -1,0 +1,25 @@
+<view class="page">
+  <view class="message" wx:if="{{message}}">{{message}}</view>
+
+  <view class="card" wx:if="{{bound}}">
+    <view class="row">
+      <view>
+        <view class="label">已绑定账号</view>
+        <view class="value">{{email}}</view>
+      </view>
+      <button class="btn btn-danger" size="mini" bindtap="unbind">解绑</button>
+    </view>
+  </view>
+
+  <view class="card" wx:else>
+    <view class="label">绑定 Garmin 账号</view>
+    <view class="hint">输入 Garmin Connect 账号密码，服务端完成登录后凭据即被丢弃，只保留登录态。</view>
+    <input class="input" placeholder="Garmin 邮箱" value="{{formEmail}}"
+           bindinput="onEmailInput" type="text" />
+    <input class="input" placeholder="密码" value="{{formPassword}}"
+           bindinput="onPasswordInput" password />
+    <button class="btn btn-primary bind-btn" disabled="{{submitting}}" bindtap="submit">
+      {{submitting ? '登录中…' : '绑定'}}
+    </button>
+  </view>
+</view>

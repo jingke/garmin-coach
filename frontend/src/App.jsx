@@ -285,7 +285,11 @@ function CalendarView() {
           </div>
           {weeks.map((week, wi) => {
             const firstDom = week.find((d) => d !== null)
-            const weekNum = firstDom ? isoWeek(new Date(cursor.year, cursor.month - 1, firstDom)) : null
+            // 周数按该行周一计算（周日开头的月份周一日期为 -5，Date 自动处理跨月）
+            const mondayDate = firstDay.getDay() === 0 ? -5 : 2 - firstDay.getDay()
+            const weekNum = firstDom
+              ? isoWeek(new Date(cursor.year, cursor.month - 1, mondayDate + wi * 7))
+              : null
             return (
               <div key={wi} className="grid grid-cols-[2.25rem_repeat(7,1fr)] gap-1.5 mb-1.5 last:mb-0">
                 <div className="flex items-center justify-center text-xs text-slate-500">{weekNum ? `W${weekNum}` : ''}</div>
