@@ -107,3 +107,81 @@ class patch_list:
     def __exit__(self, *exc):
         self._patcher.stop()
         return False
+
+
+# --- 三期：恢复度 / 周报 ---
+
+def _daily_row(day, rhr=50, sleep=80, stress=30, raw=None):
+    row = {"date": f"2026-12-{day:02d}", "steps": 8000, "resting_hr": rhr,
+           "stress_avg": stress, "sleep_score": sleep}
+    if raw is not None:
+        row["raw_json"] = raw
+    return row
+
+
+def test_recovery_endpoint_returns_series_and_today():
+    raw = json.dumps({"sleep": {"dailySleepDTO": {"sleepTimeSeconds": 24000}}})
+    with pytest.importorskip("unittest.mock").patch(
+        "app.main.storage.list_daily",
+        return_value=[_daily_row(23, rhr=48), _daily_row(22, rhr=50, raw=raw)],  # list_daily 返回倒序
+    ) as m:
+        r = client.get("/api/analysis/recovery")
+    assert r.status_code == 200
+    body = r.json()
+    assert len(body["days"]) == 2
+    assert body["days"][0]["date"] == "2026-12-22"
+    assert body["days"][0]["sleep_minutes"] == 400
+    assert body["today"]["factors"]["rhr_delta"] == -2  # 今天(12-23)RHR 48 vs 基线 50
+    m.assert_called_once()
+    assert m.call_args.kwargs["include_raw"] is True
+
+
+def test_recovery_endpoint_empty():
+    with pytest.importorskip("unittest.mock").patch(
+        "app.main.storage.list_daily", return_value=[]
+    ):
+        r = client.get("/api/analysis/recovery")
+    assert r.status_code == 200
+    assert r.json() == {"days": [], "today": None}
+
+
+def test_weekly_report_endpoint():
+    acts = [
+        {"start_time": "2026-12-23 07:00:00", "distance_m": 10000, "duration_s": 3300,
+         "sport": "running", "rpe": 12.0},
+    ]
+    with patch_list(acts), pytest.importorskip("unittest.mock").patch(
+        "app.main.storage.list_daily",
+        return_value=[_daily_row(23, sleep=80)],
+    ):
+        r = client.get("/api/analysis/weekly-report")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["days"] == 7
+    assert body["distance_km"] == 10.0
+    assert body["activity_count"] == 1
+    assert body["avg_rpe"] == 12.0
+
+
+def test_weekly_report_endpoint_empty():
+    with patch_list([]), pytest.importorskip("unittest.mock").patch(
+        "app.main.storage.list_daily", return_value=[]
+    ):
+        r = client.get("/api/analysis/weekly-report")
+    assert r.status_code == 200
+    assert r.json()["activity_count"] == 0
+
+
+def test_sync_failure_triggers_alert():
+    """502 分支要调 push.alert_sync_failure（mock 后只验证接线，不真发消息）。"""
+    boom = Exception("boom")
+    with pytest.importorskip("unittest.mock").patch(
+        "app.main.garmin_client.get_client", return_value=object()
+    ), pytest.importorskip("unittest.mock").patch(
+        "app.main.service.sync_all", side_effect=boom
+    ), pytest.importorskip("unittest.mock").patch(
+        "app.main.push.alert_sync_failure"
+    ) as alert:
+        r = client.post("/api/sync")
+    assert r.status_code == 502
+    alert.assert_called_once()

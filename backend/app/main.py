@@ -2,18 +2,32 @@
 
 本地开发：uvicorn app.main:app --reload --port 8000
 """
+from contextlib import asynccontextmanager
 from datetime import date as date_cls
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.concurrency import run_in_threadpool
 
-from . import analysis, auth, coach, config, garmin_client, ratelimit, service, storage, wechat_mp, wecom
+from . import analysis, auth, coach, config, garmin_client, push, ratelimit, service, storage, wechat_mp, wecom
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    if config.WECOM_DAILY_PUSH and config.WECOM_OWNER_ID:
+        import asyncio
+        task = asyncio.create_task(push.scheduler_loop(DB))
+        yield
+        task.cancel()
+    else:
+        yield
+
 
 app = FastAPI(
     title="Garmin Coach API",
     version="0.1.0",
     dependencies=[Depends(auth.require_auth)],
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -161,6 +175,7 @@ def sync(
     except RuntimeError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
+        push.alert_sync_failure(str(e))
         raise HTTPException(status_code=502, detail=f"Garmin 同步失败: {e}")
 
 
