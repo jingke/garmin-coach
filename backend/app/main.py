@@ -204,6 +204,21 @@ def weekly_trend(weeks: int = Query(12, ge=1, le=26), user_id: str = Depends(aut
     }
 
 
+@app.get("/api/analysis/recovery")
+def analysis_recovery(days: int = Query(14, ge=1, le=60), user_id: str = Depends(auth.current_user)):
+    """近 N 天恢复度序列 + 今日恢复评分（评分规则见 analysis.recovery_score）。"""
+    rows = storage.list_daily(DB, days=days, user_id=user_id, include_raw=True)
+    return analysis.recovery_series(list(reversed(rows)))
+
+
+@app.get("/api/analysis/weekly-report")
+def analysis_weekly_report(user_id: str = Depends(auth.current_user)):
+    """rolling 最近 7 天周报数据（含环比），小程序分享卡数据源。"""
+    acts = storage.list_activities(DB, limit=500, user_id=user_id)
+    daily_rows = storage.list_daily(DB, days=14, user_id=user_id)
+    return analysis.weekly_report(acts, daily_rows)
+
+
 @app.post("/api/coach/advice", dependencies=[Depends(advice_limiter.dependency("advice"))])
 def coach_advice(user_id: str = Depends(auth.current_user)):
     """生成 AI 建议：总是调 LLM 生成新建议并按日期存档（当天已有则覆盖）。
