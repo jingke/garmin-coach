@@ -50,3 +50,7 @@ WECOM_AGENT_ID = os.getenv("WECOM_AGENT_ID", "")
 WECOM_TOKEN = os.getenv("WECOM_TOKEN", "")
 # 消息加密密钥（43 字符）。配置了则回调按 AES 加密模式处理；留空则明文模式
 WECOM_ENCODING_AES_KEY = os.getenv("WECOM_ENCODING_AES_KEY", "")
+
+# 定时推送（三期）：开关默认关；OWNER_ID 是企业微信成员 userid（与 mp openid 不同体系）
+WECOM_DAILY_PUSH = os.getenv("WECOM_DAILY_PUSH", "false").lower() == "true"
+WECOM_OWNER_ID = os.getenv("WECOM_OWNER_ID", "")

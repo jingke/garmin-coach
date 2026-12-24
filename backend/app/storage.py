@@ -349,13 +349,16 @@ def get_activity(db_path: Path, activity_id: int, user_id: str = config.ANON_USE
     return {"summary": d, "hr_zones": zones, "track": track, "detail": detail}
 
 
-def list_daily(db_path: Path, days: int = 14, user_id: str = config.ANON_USER) -> list[dict]:
+def list_daily(
+    db_path: Path, days: int = 14, user_id: str = config.ANON_USER,
+    include_raw: bool = False,
+) -> list[dict]:
+    cols = "date, steps, resting_hr, stress_avg, sleep_score"
+    if include_raw:
+        cols += ", raw_json"
     with connect(db_path) as conn:
         rows = conn.execute(
-            """
-            SELECT date, steps, resting_hr, stress_avg, sleep_score
-            FROM daily_summaries WHERE user_id = ? ORDER BY date DESC LIMIT ?
-            """,
+            f"SELECT {cols} FROM daily_summaries WHERE user_id = ? ORDER BY date DESC LIMIT ?",
             (user_id, days),
         ).fetchall()
     return [dict(r) for r in rows]

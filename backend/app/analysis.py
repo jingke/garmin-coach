@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
 
 
 def _parse_time(ts: str | None) -> datetime | None:
@@ -176,3 +176,137 @@ def weekly_zone_distribution(activities: list[dict], weeks: int = 4) -> list[dic
             }
         )
     return out
+
+
+# --- 三期：恢复度 ---
+
+def parse_sleep_minutes(raw_json: str | None) -> int | None:
+    """从 daily_summaries.raw_json 解析睡眠时长（分钟）。字段缺失返回 None。"""
+    if not raw_json:
+        return None
+    try:
+        dto = (json.loads(raw_json).get("sleep") or {}).get("dailySleepDTO") or {}
+        secs = dto.get("sleepTimeSeconds")
+        if secs is None:
+            return None
+        return int(float(secs)) // 60
+    except (ValueError, TypeError, json.JSONDecodeError):
+        return None
+
+
+def _parse_sleep_breakdown(raw_json: str | None) -> dict | None:
+    """深睡/浅睡/REM 分钟数，备用（分享卡、前端详情可用）。"""
+    if not raw_json:
+        return None
+    try:
+        dto = (json.loads(raw_json).get("sleep") or {}).get("dailySleepDTO") or {}
+    except json.JSONDecodeError:
+        return None
+    out = {}
+    for key, name in (("deepSleepSeconds", "deep"), ("lightSleepSeconds", "light"),
+                      ("remSleepSeconds", "rem")):
+        secs = dto.get(key)
+        out[name] = int(float(secs)) // 60 if secs is not None else None
+    return out if any(v is not None for v in out.values()) else None
+
+
+_NEUTRAL_FACTOR = 60  # 因子缺数据时的中性分
+
+
+def recovery_score(today: dict, recent: list[dict]) -> dict | None:
+    """三因子加权恢复评分（0-100）：睡眠 0.5 / RHR 相对近 7 天偏移 0.3 / 压力反向 0.2。
+
+    任一因子缺数据按中性 60 分计并标 partial；全部缺数据返回 None。
+    """
+    factors: dict = {}
+    partial = False
+
+    sleep = today.get("sleep_score")
+    if sleep is None:
+        partial = True
+        factors["sleep"] = _NEUTRAL_FACTOR
+    else:
+        factors["sleep"] = max(0, min(100, float(sleep)))
+
+    rhr = today.get("resting_hr")
+    # 基线只取近 7 天（不含今天），与前端「vs 近7天」口径一致
+    window = [d for d in recent if d.get("date") != today.get("date")][-7:]
+    baseline = [d["resting_hr"] for d in window if d.get("resting_hr")]
+    if rhr is None or not baseline:
+        partial = True
+        factors["rhr_delta"] = None
+        rhr_factor = _NEUTRAL_FACTOR
+    else:
+        rhr_delta = round(float(rhr) - sum(baseline) / len(baseline), 1)
+        factors["rhr_delta"] = rhr_delta
+        # RHR 低于基线 = 恢复好给高分；高于基线线性扣分，+5 及以上 0 分
+        rhr_factor = max(0.0, min(100.0, (1 - rhr_delta / 5) * 100))
+
+    stress = today.get("stress_avg")
+    if stress is None:
+        partial = True
+        factors["stress"] = _NEUTRAL_FACTOR
+    else:
+        factors["stress"] = max(0.0, min(100.0, 100 - float(stress)))
+
+    if today.get("sleep_score") is None and rhr is None and stress is None:
+        return None
+    score = factors["sleep"] * 0.5 + rhr_factor * 0.3 + factors["stress"] * 0.2
+    return {"recovery_score": round(score), "factors": factors, "partial": partial}
+
+
+def recovery_series(daily_rows: list[dict]) -> dict:
+    """逐日恢复度序列 + 今日评分。输入按日期升序（list_daily 返回倒序，调用方反转）。"""
+    days = []
+    for d in daily_rows:
+        raw = d.get("raw_json")
+        days.append({
+            "date": d.get("date"),
+            "resting_hr": d.get("resting_hr"),
+            "sleep_score": d.get("sleep_score"),
+            "sleep_minutes": parse_sleep_minutes(raw),
+            "stress_avg": d.get("stress_avg"),
+            "steps": d.get("steps"),
+        })
+    today = recovery_score(daily_rows[-1], daily_rows) if daily_rows else None
+    return {"days": days, "today": today}
+
+
+# --- 三期：周报 ---
+
+def weekly_report(
+    activities: list[dict], daily: list[dict], today: str | None = None,
+    days: int = 7,
+) -> dict:
+    """rolling 最近 7 天（含今天）+ 前一个 7 天环比，避免跨月跨年周界问题。"""
+    if today is None:
+        today = datetime.now().strftime("%Y-%m-%d")
+    end = datetime.strptime(today, "%Y-%m-%d")
+    start = end - timedelta(days=days - 1)
+    prev_start = start - timedelta(days=days)
+
+    def _in(dt_str, lo, hi):
+        dt = _parse_time(dt_str)
+        return dt is not None and lo <= dt.date() <= hi
+
+    cur = [a for a in activities if _in(a.get("start_time"), start.date(), end.date())]
+    prev = [a for a in activities
+            if _in(a.get("start_time"), prev_start.date(), start.date() - timedelta(days=1))]
+    cur_daily = [d for d in daily
+                 if d.get("date") and start.strftime("%Y-%m-%d") <= d["date"] <= today]
+
+    dist = sum(a.get("distance_m") or 0 for a in cur)
+    dur = sum(a.get("duration_s") or 0 for a in cur)
+    rpe = [a["rpe"] for a in cur if a.get("rpe")]
+    sleep = [d["sleep_score"] for d in cur_daily if d.get("sleep_score")]
+    return {
+        "week_start": start.strftime("%Y-%m-%d"),
+        "days": days,
+        "activity_count": len(cur),
+        "distance_km": round(dist / 1000, 2),
+        "duration_h": round(dur / 3600, 2),
+        "pace_trend": running_pace_trend(cur),
+        "avg_rpe": round(sum(rpe) / len(rpe), 1) if rpe else None,
+        "avg_sleep_score": round(sum(sleep) / len(sleep), 1) if sleep else None,
+        "prev_distance_km": round(sum(a.get("distance_m") or 0 for a in prev) / 1000, 2),
+    }

@@ -11,12 +11,37 @@ function isoWeek(date) {
 
 const pad = (n) => String(n).padStart(2, '0')
 
+// 周报分享卡文案组装（纯函数，node 可测）；结构化数据来自 /api/analysis/weekly-report
+function buildShareLines(r) {
+  if (!r || (!r.activity_count && !r.avg_sleep_score)) {
+    return ['本周暂无训练数据', '先同步 Garmin，去跑一次吧']
+  }
+  const lines = [`近 7 天 ${r.activity_count} 次活动`]
+  if (r.distance_km) lines.push(`总距离 ${r.distance_km} km`)
+  if (r.duration_h) lines.push(`总时长 ${r.duration_h} 小时`)
+  const pace = (r.pace_trend && r.pace_trend.length)
+    ? r.pace_trend[r.pace_trend.length - 1].avg_pace : null
+  if (pace) lines.push(`平均配速 ${pace}`)
+  if (r.avg_sleep_score) lines.push(`平均睡眠 ${r.avg_sleep_score} 分`)
+  if (r.avg_rpe) lines.push(`平均 RPE ${r.avg_rpe}`)
+  if (r.prev_distance_km) {
+    const pct = Math.round((r.distance_km - r.prev_distance_km) / r.prev_distance_km * 100)
+    lines.push(`跑量环比 ${pct > 0 ? '+' : ''}${pct}%`)
+  }
+  return lines
+}
+
+function buildShareText(r) {
+  return buildShareLines(r).join(' · ')
+}
+
 Page({
   data: {
     year: 0,
     month: 0,
     weeks: [], // [{ weekNum, days: [{d,dateStr,hasAdvice,isToday} | null] }]
     popup: null,
+    shareImage: '',
     loading: false,
     message: '',
   },
@@ -97,6 +122,79 @@ Page({
     this.setData({ popup: null })
   },
 
+  // ---- 周报分享卡（三期）：canvas 2d 绘制，保存相册 + 转发 ----
+
+  buildShareCard() {
+    this.setData({ loading: true, message: '' })
+    request('/api/analysis/weekly-report')
+      .then((r) => this.drawShareCard(r))
+      .catch((e) => this.setData({ loading: false, message: e.message }))
+  },
+
+  drawShareCard(report) {
+    wx.createSelectorQuery()
+      .select('#shareCanvas')
+      .fields({ node: true, size: true })
+      .exec((res) => {
+        this.setData({ loading: false })
+        const canvas = res && res[0] && res[0].node
+        if (!canvas) {
+          this.setData({ message: '画布初始化失败' })
+          return
+        }
+        const ctx = canvas.getContext('2d')
+        const dpr = 2
+        const W = res[0].width, H = res[0].height
+        canvas.width = W * dpr
+        canvas.height = H * dpr
+        ctx.scale(dpr, dpr)
+
+        ctx.fillStyle = '#0f172a'
+        ctx.fillRect(0, 0, W, H)
+        ctx.fillStyle = '#f8fafc'
+        ctx.font = 'bold 20px sans-serif'
+        ctx.fillText('Garmin Coach 训练周报', 24, 42)
+        ctx.font = '12px sans-serif'
+        ctx.fillStyle = '#94a3b8'
+        ctx.fillText(`统计区间 ${report.week_start || ''} 起近 7 天`, 24, 66)
+        ctx.fillStyle = '#e2e8f0'
+        ctx.font = '14px sans-serif'
+        buildShareLines(report).forEach((line, i) => {
+          ctx.fillText(line, 24, 104 + i * 30)
+        })
+        ctx.font = '11px sans-serif'
+        ctx.fillStyle = '#64748b'
+        ctx.fillText('—— 来自 Garmin Coach', 24, H - 20)
+
+        wx.canvasToTempFilePath({
+          canvas,
+          success: (r2) => this.setData({ shareImage: r2.tempFilePath }),
+          fail: () => this.setData({ message: '生成分享卡失败' }),
+        })
+      })
+  },
+
+  saveShareCard() {
+    if (!this.data.shareImage) return
+    wx.saveImageToPhotosAlbum({
+      filePath: this.data.shareImage,
+      success: () => wx.showToast({ title: '已保存到相册', icon: 'success' }),
+      fail: () => wx.showToast({ title: '保存失败，请检查相册权限', icon: 'none' }),
+    })
+  },
+
+  closeShare() {
+    this.setData({ shareImage: '' })
+  },
+
+  onShareAppMessage() {
+    // 已生成分享卡时转发卡片图，否则默认分享小程序
+    if (this.data.shareImage) {
+      return { title: '我的训练周报', imageUrl: this.data.shareImage }
+    }
+    return { title: 'Garmin Coach 训练日历' }
+  },
+
   // 阻止点弹层内容误触关闭
   noop() {},
 
@@ -112,3 +210,5 @@ Page({
       .catch((e) => this.setData({ loading: false, message: e.message }))
   },
 })
+
+module.exports = { buildShareLines, buildShareText }

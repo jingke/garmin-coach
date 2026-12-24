@@ -22,7 +22,7 @@ let captured
 global.Page = (cfg) => { captured = cfg }
 
 // ---- 加载被测页面（require 即触发 Page() 注册）----
-require('../pages/calendar/calendar.js')
+const calendarModule = require('../pages/calendar/calendar.js')
 const calendar = captured
 
 function makeCtx(initial = {}) {
@@ -101,6 +101,23 @@ test('shiftMonth 跨年：2026/12 +1 → 2027/1', () => {
   assert.strictEqual(refreshCalls.length, 1)
 })
 
+test('周报分享卡文案组装（含环比/空态）', () => {
+  const text = calendarModule.buildShareText({
+    week_start: '2026-12-18', days: 7, activity_count: 4,
+    distance_km: 32.4, duration_h: 3.8,
+    pace_trend: [{ week: '2026-W51', avg_pace: "5'45\"", runs: 4 }],
+    avg_sleep_score: 79, avg_rpe: 13.2, prev_distance_km: 28.0,
+  })
+  assert.ok(text.includes('4 次活动'))
+  assert.ok(text.includes('32.4 km'))
+  assert.ok(text.includes("5'45\""))
+  assert.ok(text.includes('环比 +16%'))
+
+  const noData = calendarModule.buildShareText({ activity_count: 0, distance_km: 0, avg_sleep_score: null })
+  assert.ok(noData.includes('暂无训练数据'))
+  assert.ok(calendarModule.buildShareText(null).includes('暂无训练数据'))
+})
+
 test('点按无建议日期提示暂无建议；有建议日期弹层显示', async () => {
   const ctx = makeCtx({ year: 2026, month: 9 })
   ctx.onDayTap({ currentTarget: { dataset: { date: '2026-09-15', hasAdvice: false } } })
@@ -137,8 +154,8 @@ test('仪表盘：活动字段格式化', async () => {
   }
   // 模拟 loadAll 的 Promise 链路：直接验证 request 调用后的映射逻辑
   dashboard.onShow.call(ctx) // 触发 loadAll → wx.request 记录 5 个请求
-  assert.strictEqual(wxRequests.length, 5)
-  const [summaryReq, actsReq, dailyReq, trendReq, bindReq] = wxRequests
+  assert.strictEqual(wxRequests.length, 6) // summary/acts/daily/trend/bind/recovery
+  const [summaryReq, actsReq, dailyReq, trendReq, bindReq, recoveryReq] = wxRequests
   wxRequests.length = 0
   summaryReq.success({
     statusCode: 200,
@@ -163,6 +180,7 @@ test('仪表盘：活动字段格式化', async () => {
   dailyReq.success({ statusCode: 200, data: { items: [] } })
   trendReq.success({ statusCode: 200, data: { weeks: [], zones: [] } })
   bindReq.success({ statusCode: 200, data: { bound: true, email: 'a@b.com' } })
+  recoveryReq.success({ statusCode: 200, data: { today: null, days: [] } })
   // 等 Promise.all 微任务跑完再断言
   await Promise.resolve()
   await Promise.resolve()
@@ -176,6 +194,67 @@ test('仪表盘：活动字段格式化', async () => {
   assert.strictEqual(d.activities[1].pace, "3'00\"")
   assert.strictEqual(d.activities[0].date, '2026-09-29')
   assert.strictEqual(d.loading, false)
+})
+
+test('仪表盘：恢复度数据组装（评分/因子/空态容错）', async () => {
+  const ctx = {
+    ...dashboard,
+    data: { ...dashboard.data },
+    setData(patch) { this.data = { ...this.data, ...patch } },
+  }
+  dashboard.onShow.call(ctx)
+  assert.strictEqual(wxRequests.length, 6) // 含 /api/analysis/recovery
+  const [summaryReq, actsReq, dailyReq, trendReq, bindReq, recoveryReq] = wxRequests
+  wxRequests.length = 0
+  summaryReq.success({ statusCode: 200, data: { weekly_volume: [] } })
+  actsReq.success({ statusCode: 200, data: { items: [] } })
+  dailyReq.success({ statusCode: 200, data: { items: [] } })
+  trendReq.success({ statusCode: 200, data: { weeks: [], zones: [] } })
+  bindReq.success({ statusCode: 200, data: { bound: true } })
+  recoveryReq.success({
+    statusCode: 200,
+    data: {
+      today: { recovery_score: 78, partial: false,
+               factors: { sleep: 82, rhr_delta: -1, stress: 31 } },
+      days: [
+        { date: '2026-12-22', resting_hr: 50, sleep_score: 80, sleep_minutes: 400,
+          stress_avg: 30, steps: 8000 },
+        { date: '2026-12-23', resting_hr: 48, sleep_score: 82, sleep_minutes: null,
+          stress_avg: 31, steps: 9000 },
+      ],
+    },
+  })
+  await Promise.resolve()
+  await Promise.resolve()
+  await Promise.resolve()
+  const r = ctx.data.recovery
+  assert.strictEqual(r.today.recovery_score, 78)
+  assert.strictEqual(r.today.factors.rhr_delta_fmt, '-1 vs 近7天')
+  assert.strictEqual(r.days.length, 2)
+  assert.strictEqual(r.days[0].sleep_minutes, 400)
+  assert.strictEqual(r.days[1].sleep_minutes, null) // 缺 raw_json 不报错
+})
+
+test('仪表盘：恢复度接口失败/空数据不阻塞仪表盘', async () => {
+  const ctx = {
+    ...dashboard,
+    data: { ...dashboard.data },
+    setData(patch) { this.data = { ...this.data, ...patch } },
+  }
+  dashboard.onShow.call(ctx)
+  const [summaryReq, actsReq, dailyReq, trendReq, bindReq, recoveryReq] = wxRequests
+  wxRequests.length = 0
+  summaryReq.success({ statusCode: 200, data: { weekly_volume: [] } })
+  actsReq.success({ statusCode: 200, data: { items: [] } })
+  dailyReq.success({ statusCode: 200, data: { items: [] } })
+  trendReq.success({ statusCode: 200, data: { weeks: [], zones: [] } })
+  bindReq.success({ statusCode: 200, data: { bound: true } })
+  recoveryReq.fail() // 恢复度请求失败
+  await Promise.resolve()
+  await Promise.resolve()
+  await Promise.resolve()
+  assert.strictEqual(ctx.data.recovery, null) // 保持 null，wxml 走空态分支
+  assert.strictEqual(ctx.data.loading, false)
 })
 
 ;(async () => {

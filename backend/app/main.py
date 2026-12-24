@@ -2,18 +2,32 @@
 
 本地开发：uvicorn app.main:app --reload --port 8000
 """
+from contextlib import asynccontextmanager
 from datetime import date as date_cls
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.concurrency import run_in_threadpool
 
-from . import analysis, auth, coach, config, garmin_client, ratelimit, service, storage, wechat_mp, wecom
+from . import analysis, auth, coach, config, garmin_client, push, ratelimit, service, storage, wechat_mp, wecom
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    if config.WECOM_DAILY_PUSH and config.WECOM_OWNER_ID:
+        import asyncio
+        task = asyncio.create_task(push.scheduler_loop(DB))
+        yield
+        task.cancel()
+    else:
+        yield
+
 
 app = FastAPI(
     title="Garmin Coach API",
     version="0.1.0",
     dependencies=[Depends(auth.require_auth)],
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -161,6 +175,7 @@ def sync(
     except RuntimeError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
+        push.alert_sync_failure(str(e))
         raise HTTPException(status_code=502, detail=f"Garmin 同步失败: {e}")
 
 
@@ -202,6 +217,21 @@ def weekly_trend(weeks: int = Query(12, ge=1, le=26), user_id: str = Depends(aut
         "weeks": all_weeks[-weeks:],
         "zones": analysis.weekly_zone_distribution(acts, weeks=4),
     }
+
+
+@app.get("/api/analysis/recovery")
+def analysis_recovery(days: int = Query(14, ge=1, le=60), user_id: str = Depends(auth.current_user)):
+    """近 N 天恢复度序列 + 今日恢复评分（评分规则见 analysis.recovery_score）。"""
+    rows = storage.list_daily(DB, days=days, user_id=user_id, include_raw=True)
+    return analysis.recovery_series(list(reversed(rows)))
+
+
+@app.get("/api/analysis/weekly-report")
+def analysis_weekly_report(user_id: str = Depends(auth.current_user)):
+    """rolling 最近 7 天周报数据（含环比），小程序分享卡数据源。"""
+    acts = storage.list_activities(DB, limit=500, user_id=user_id)
+    daily_rows = storage.list_daily(DB, days=14, user_id=user_id)
+    return analysis.weekly_report(acts, daily_rows)
 
 
 @app.post("/api/coach/advice", dependencies=[Depends(advice_limiter.dependency("advice"))])

@@ -1,5 +1,10 @@
 const { request } = require('../../utils/request.js')
 
+function fmtRhrDelta(delta) {
+  if (delta == null) return '-'
+  return `${delta > 0 ? '+' : ''}${delta} vs 近7天`
+}
+
 function fmtPace(distanceM, durationS) {
   if (!distanceM || !durationS) return '-'
   const total = Math.round(durationS / (distanceM / 1000))
@@ -17,6 +22,7 @@ Page({
   data: {
     bound: true,
     summary: null,
+    recovery: null,
     lastWeek: null,
     weekBars: [],
     zoneWeeks: [],
@@ -45,13 +51,22 @@ Page({
       request('/api/daily?days=7'),
       request('/api/analysis/weekly-trend'),
       request('/api/garmin/bind'),
-    ]).then(([summary, acts, daily, trend, bind]) => {
+      request('/api/analysis/recovery'),
+    ]).then(([summary, acts, daily, trend, bind, recovery]) => {
       const weeks = summary.weekly_volume || []
       const trendWeeks = (trend && trend.weeks) || []
       const maxKm = Math.max(...trendWeeks.map((w) => w.distance_km), 1)
       this.setData({
         bound: bind.bound,
         summary,
+        recovery: {
+          ...recovery,
+          days: (recovery && recovery.days) || [],
+          today: recovery && recovery.today
+            ? { ...recovery.today, factors: { ...recovery.today.factors,
+                rhr_delta_fmt: fmtRhrDelta(recovery.today.factors.rhr_delta) } }
+            : null,
+        },
         lastWeek: weeks.length ? weeks[weeks.length - 1] : null,
         weekBars: trendWeeks.map((w) => ({
           label: w.week.slice(5),
@@ -108,3 +123,5 @@ Page({
       })
   },
 })
+
+module.exports = { fmtRhrDelta }

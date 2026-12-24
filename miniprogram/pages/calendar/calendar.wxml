@@ -5,7 +5,10 @@
       <text class="title">{{year}} 年 {{month}} 月</text>
       <button class="btn btn-nav" size="mini" data-delta="1" bindtap="shiftMonth">›</button>
     </view>
-    <button class="btn btn-success" size="mini" disabled="{{loading}}" bindtap="generateAdvice">生成建议</button>
+    <view class="header-actions">
+      <button class="btn btn-primary" size="mini" disabled="{{loading}}" bindtap="buildShareCard">生成周报</button>
+      <button class="btn btn-success" size="mini" disabled="{{loading}}" bindtap="generateAdvice">生成建议</button>
+    </view>
   </view>
 
   <view class="message" wx:if="{{message}}">{{message}}</view>
@@ -45,4 +48,19 @@
       </scroll-view>
     </view>
   </view>
+
+  <!-- 周报分享卡弹层 -->
+  <view class="mask" wx:if="{{shareImage}}" bindtap="closeShare">
+    <view class="sheet share-sheet" catchtap="noop">
+      <image class="share-img" src="{{shareImage}}" mode="widthFix" show-menu-by-longpress />
+      <view class="share-actions">
+        <button class="btn btn-primary" size="mini" bindtap="saveShareCard">保存到相册</button>
+        <button class="btn" size="mini" bindtap="closeShare">关闭</button>
+      </view>
+      <view class="share-hint">点右上角「···」可转发卡片给好友</view>
+    </view>
+  </view>
+
+  <!-- 离屏画布：分享卡绘制用 -->
+  <canvas type="2d" id="shareCanvas" class="share-canvas"></canvas>
 </view>
