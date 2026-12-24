@@ -43,6 +43,24 @@
     <text class="advice-text">{{advice}}</text>
   </view>
 
+  <view class="section-title">恢复度</view>
+  <view class="card" wx:if="{{recovery.days.length}}">
+    <view class="recovery-head" wx:if="{{recovery.today}}">
+      <view class="recovery-score">{{recovery.today.recovery_score}}</view>
+      <view class="recovery-factors">
+        <view>睡眠 {{recovery.today.factors.sleep || '-'}} 分</view>
+        <view>静息心率 {{recovery.today.factors.rhr_delta_fmt}}</view>
+        <view>压力 {{recovery.today.factors.stress || '-'}}</view>
+      </view>
+    </view>
+    <view class="recovery-empty" wx:else>今日评分不可用（数据不足）</view>
+    <view class="act" wx:for="{{recovery.days}}" wx:key="date">
+      <view class="act-main"><text class="act-name">{{item.date}}</text></view>
+      <view class="act-stats">睡眠 {{item.sleep_score || '-'}} · 静息心率 {{item.resting_hr || '-'}} · 压力 {{item.stress_avg || '-'}} · 睡眠时长 {{item.sleep_minutes || '-'}} 分钟</view>
+    </view>
+  </view>
+  <view class="empty-tip" wx:else>暂无恢复数据，请先同步</view>
+
   <view class="section-title" wx:if="{{weekBars.length}}">周训练量（km）</view>
   <view class="card" wx:if="{{weekBars.length}}">
     <view class="chart">
