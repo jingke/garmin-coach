@@ -57,6 +57,7 @@ function Dashboard() {
   const [health, setHealth] = useState(null)
   const [activities, setActivities] = useState([])
   const [summary, setSummary] = useState(null)
+  const [recovery, setRecovery] = useState(null)
   const [advice, setAdvice] = useState(null)
   const [adviceDate, setAdviceDate] = useState(null)
   const [message, setMessage] = useState('')
@@ -65,6 +66,7 @@ function Dashboard() {
   const refresh = () => {
     api.activities().then((d) => setActivities(d.items)).catch(() => {})
     api.summary().then(setSummary).catch(() => {})
+    api.recovery().then(setRecovery).catch(() => {})
   }
 
   useEffect(() => {
@@ -131,6 +133,8 @@ function Dashboard() {
           <StatCard label="平均睡眠分" value={summary.avg_sleep_score ?? '-'} />
         </section>
       )}
+
+      {recovery && <RecoverySection recovery={recovery} />}
 
       {advice && (
         <section className="mb-8 p-5 rounded-xl bg-emerald-950 border border-emerald-800">
@@ -345,6 +349,88 @@ function StatCard({ label, value }) {
     <div className="p-4 rounded-xl bg-slate-900 border border-slate-800">
       <div className="text-xs text-slate-400 mb-1">{label}</div>
       <div className="text-xl font-semibold">{value}</div>
+    </div>
+  )
+}
+
+/* ============ 恢复度（三期）：今日评分卡 + 14 天趋势折线 ============ */
+
+const RECOVERY_LINES = [
+  { key: 'resting_hr', label: '静息心率', color: '#38bdf8' },
+  { key: 'sleep_score', label: '睡眠分', color: '#34d399' },
+  { key: 'stress_avg', label: '压力', color: '#f59e0b' },
+]
+
+function RecoverySection({ recovery }) {
+  const { today, days } = recovery
+  const hasData = days.length > 0 && days.some((d) =>
+    RECOVERY_LINES.some((l) => d[l.key] != null))
+
+  if (!hasData) {
+    return (
+      <section className="mb-8 p-5 rounded-xl bg-slate-900 border border-slate-800">
+        <h2 className="font-semibold mb-2">恢复度</h2>
+        <p className="text-sm text-slate-500">暂无恢复数据，同步 Garmin 后这里会展示睡眠、静息心率与压力趋势</p>
+      </section>
+    )
+  }
+
+  return (
+    <section className="mb-8 p-5 rounded-xl bg-slate-900 border border-slate-800">
+      <h2 className="font-semibold mb-3">恢复度</h2>
+      {today && (
+        <div className="flex items-center gap-6 mb-4">
+          <div className="text-center">
+            <div className="text-3xl font-bold text-emerald-400">{today.recovery_score}</div>
+            <div className="text-xs text-slate-400 mt-1">今日恢复评分</div>
+          </div>
+          <div className="text-xs text-slate-400 leading-relaxed">
+            <p>睡眠 {today.factors.sleep ?? '-'} 分</p>
+            <p>静息心率 {today.factors.rhr_delta == null
+              ? '-'
+              : `${today.factors.rhr_delta > 0 ? '+' : ''}${today.factors.rhr_delta} vs 近7天`}</p>
+            <p>压力 {today.factors.stress ?? '-'}{today.partial ? ' · 部分数据缺失' : ''}</p>
+          </div>
+        </div>
+      )}
+      <RecoveryChart days={days} />
+    </section>
+  )
+}
+
+// 轻量自绘折线（数据点少，不引图表库）
+function RecoveryChart({ days }) {
+  const W = 560, H = 140, PAD = 6
+  const visible = RECOVERY_LINES.filter((l) => days.some((d) => d[l.key] != null))
+  return (
+    <div>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img">
+        {visible.map((line) => {
+          const vals = days.map((d) => d[line.key]).filter((v) => v != null)
+          if (!vals.length) return null
+          const lo = Math.min(...vals), hi = Math.max(...vals)
+          const span = hi - lo || 1
+          const pts = days
+            .map((d, i) => {
+              if (d[line.key] == null) return null
+              const x = PAD + (i / Math.max(days.length - 1, 1)) * (W - 2 * PAD)
+              const y = H - PAD - ((d[line.key] - lo) / span) * (H - 2 * PAD)
+              return `${x.toFixed(1)},${y.toFixed(1)}`
+            })
+            .filter(Boolean)
+            .join(' ')
+          return <polyline key={line.key} points={pts} fill="none"
+            stroke={line.color} strokeWidth="1.8" strokeLinejoin="round" />
+        })}
+      </svg>
+      <div className="flex gap-4 mt-1">
+        {visible.map((line) => (
+          <span key={line.key} className="text-xs text-slate-400 flex items-center gap-1">
+            <span className="inline-block w-2.5 h-0.5" style={{ background: line.color }} />
+            {line.label}
+          </span>
+        ))}
+      </div>
     </div>
   )
 }

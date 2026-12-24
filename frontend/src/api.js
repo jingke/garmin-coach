@@ -17,6 +17,8 @@ export const api = {
   activities: (limit = 50) => request(`/api/activities?limit=${limit}`),
   daily: (days = 14) => request(`/api/daily?days=${days}`),
   summary: () => request('/api/analysis/summary'),
+  recovery: (days = 14) => request(`/api/analysis/recovery?days=${days}`),
+  weeklyReport: () => request('/api/analysis/weekly-report'),
   advice: () => request('/api/coach/advice', { method: 'POST' }),
   adviceByDate: (date) => request(`/api/coach/advice?date=${date}`),
   adviceCalendar: (month) => request(`/api/coach/advice/calendar?month=${month}`),
