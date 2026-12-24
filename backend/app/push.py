@@ -73,7 +73,11 @@ def alert_sync_failure(detail: str) -> bool:
     if not should_alert(_last_alert_at, now):
         return False
     _last_alert_at = now
-    wecom.send_text(config.WECOM_OWNER_ID, f"Garmin 同步失败：{detail}")
+    try:
+        wecom.send_text(config.WECOM_OWNER_ID, f"Garmin 同步失败：{detail}")
+    except Exception:
+        # 旁路能力：wecom 网络异常不能影响主流程的 502 响应
+        return False
     return True
 
 

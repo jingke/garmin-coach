@@ -229,8 +229,9 @@ def recovery_score(today: dict, recent: list[dict]) -> dict | None:
         factors["sleep"] = max(0, min(100, float(sleep)))
 
     rhr = today.get("resting_hr")
-    baseline = [d["resting_hr"] for d in recent
-                if d.get("resting_hr") and d.get("date") != today.get("date")]
+    # 基线只取近 7 天（不含今天），与前端「vs 近7天」口径一致
+    window = [d for d in recent if d.get("date") != today.get("date")][-7:]
+    baseline = [d["resting_hr"] for d in window if d.get("resting_hr")]
     if rhr is None or not baseline:
         partial = True
         factors["rhr_delta"] = None

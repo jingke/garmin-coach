@@ -122,3 +122,118 @@ def test_format_pace_edge_cases():
     assert analysis.format_pace(None) is None
     assert analysis.format_pace(0) is None
     assert analysis.format_pace(330) == "5'30\""
+
+
+# --- 三期：恢复度 ---
+
+def _daily(day, rhr=50, sleep=80, stress=30, raw=None):
+    d = {
+        "date": f"2026-12-{day:02d}",
+        "resting_hr": rhr,
+        "sleep_score": sleep,
+        "stress_avg": stress,
+        "steps": 8000,
+    }
+    if raw is not None:
+        d["raw_json"] = raw
+    return d
+
+
+def _sleep_raw(total_s=24000, deep_s=7200, light_s=14400, rem_s=2400):
+    return json.dumps({
+        "stats": {},
+        "sleep": {"dailySleepDTO": {
+            "sleepTimeSeconds": total_s,
+            "deepSleepSeconds": deep_s,
+            "lightSleepSeconds": light_s,
+            "remSleepSeconds": rem_s,
+        }},
+    })
+
+
+def test_parse_sleep_minutes_normal_and_tolerant():
+    assert analysis.parse_sleep_minutes(_sleep_raw(total_s=24000)) == 400
+    # 字符串数字也要能吃（Garmin 原始字段可能是字符串）
+    raw = json.dumps({"sleep": {"dailySleepDTO": {"sleepTimeSeconds": "16200"}}})
+    assert analysis.parse_sleep_minutes(raw) == 270
+    assert analysis.parse_sleep_minutes(None) is None
+    assert analysis.parse_sleep_minutes("") is None
+    assert analysis.parse_sleep_minutes("{}") is None
+    assert analysis.parse_sleep_minutes('{"sleep": {}}') is None
+
+
+def test_recovery_series_days_fields_and_score():
+    days = [
+        _daily(22, rhr=50, sleep=80, stress=30, raw=_sleep_raw(total_s=24000)),
+        _daily(23, rhr=48, sleep=90, stress=20, raw=_sleep_raw(total_s=27000)),
+    ]
+    r = analysis.recovery_series(days)
+    assert r["days"][0]["date"] == "2026-12-22"  # 输入即按日期升序，原样保留
+    assert r["days"][1]["date"] == "2026-12-23"
+    assert r["days"][1]["sleep_minutes"] == 450
+    assert r["days"][1]["resting_hr"] == 48
+    # 评分：睡眠 90*0.5 + RHR(48 vs 均值50, delta=-2 -> 满分)*0.3 + 压力(100-20)*0.2 = 91
+    assert r["today"]["recovery_score"] == 91
+    assert r["today"]["factors"]["rhr_delta"] == -2
+    assert r["today"]["partial"] is False
+
+
+def test_recovery_series_partial_factors_use_neutral():
+    days = [_daily(23, rhr=None, sleep=90, stress=None, raw=None)]
+    r = analysis.recovery_series(days)
+    today = r["today"]
+    assert today["partial"] is True
+    # 只有睡眠真实分：90*0.5 + 60*0.3 + 60*0.2 = 75
+    assert today["recovery_score"] == 75
+    assert r["days"][0]["sleep_minutes"] is None
+    assert r["days"][0]["resting_hr"] is None
+
+
+def test_recovery_series_empty_and_no_today():
+    assert analysis.recovery_series([]) == {"days": [], "today": None}
+    # 有历史但「最新一天」无任何因子数据 → today 为 null，days 仍返回
+    r = analysis.recovery_series([_daily(23, rhr=None, sleep=None, stress=None)])
+    assert r["today"] is None
+    assert len(r["days"]) == 1
+
+
+def test_recovery_score_baseline_uses_last_7_days_only():
+    # 12-14~12-16 的旧数据 RHR=100，若混入基线会把均值拉高
+    days = [_daily(d, rhr=100) for d in (14, 15, 16)]
+    days += [_daily(d, rhr=60) for d in range(17, 23)]
+    today = _daily(23, rhr=66, sleep=80, stress=30)
+    r = analysis.recovery_series(days + [today])
+    # 基线 = 近 7 天(12-16~12-22) 均值 (100+60*6)/7≈65.7 → delta ≈ +0.3
+    assert r["today"]["factors"]["rhr_delta"] == 0.3
+
+
+# --- 三期：周报 ---
+
+def test_weekly_report_current_and_prev():
+    acts = [
+        {"start_time": "2026-12-23 07:00:00", "distance_m": 10000, "duration_s": 3300,
+         "sport": "running", "rpe": 12.0},
+        {"start_time": "2026-12-24 07:00:00", "distance_m": 5000, "duration_s": 1800,
+         "sport": "running", "rpe": 15.0},
+        {"start_time": "2026-12-17 07:00:00", "distance_m": 8000, "duration_s": 2500,
+         "sport": "running", "rpe": None},
+    ]
+    daily = [_daily(23, sleep=80), _daily(24, sleep=90), _daily(17, sleep=70)]
+    r = analysis.weekly_report(acts, daily, today="2026-12-24")
+    assert r["days"] == 7
+    assert r["distance_km"] == 15.0
+    assert r["duration_h"] == round(5100 / 3600, 2)
+    assert r["activity_count"] == 2
+    assert r["avg_rpe"] == 13.5
+    assert r["avg_sleep_score"] == 85.0
+    assert r["prev_distance_km"] == 8.0
+    assert r["pace_trend"] == [{"week": "2026-W52", "avg_pace": "5'45\"", "runs": 2}]
+
+
+def test_weekly_report_no_data():
+    r = analysis.weekly_report([], [], today="2026-12-24")
+    assert r["activity_count"] == 0
+    assert r["distance_km"] == 0
+    assert r["avg_rpe"] is None
+    assert r["avg_sleep_score"] is None
+    assert r["pace_trend"] == []

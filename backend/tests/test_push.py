@@ -72,3 +72,13 @@ def test_alert_sync_failure_sends_and_dedups(monkeypatch):
     push._last_alert_at = time.time() - 31 * 60
     assert push.alert_sync_failure("after window") is True
     assert len(sent) == 2
+
+
+def test_alert_swallows_send_error(monkeypatch):
+    """wecom 网络异常不能让同步接口的 502 响应变成 500。"""
+    monkeypatch.setattr("app.config.WECOM_OWNER_ID", "owner")
+    def boom(uid, msg):
+        raise RuntimeError("wecom down")
+    monkeypatch.setattr("app.wecom.send_text", boom)
+    push.reset_alert_state()
+    assert push.alert_sync_failure("x") is False  # 不向上抛
