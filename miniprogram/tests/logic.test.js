@@ -22,7 +22,7 @@ let captured
 global.Page = (cfg) => { captured = cfg }
 
 // ---- 加载被测页面（require 即触发 Page() 注册）----
-require('../pages/calendar/calendar.js')
+const calendarModule = require('../pages/calendar/calendar.js')
 const calendar = captured
 
 function makeCtx(initial = {}) {
@@ -99,6 +99,23 @@ test('shiftMonth 跨年：2026/12 +1 → 2027/1', () => {
   assert.strictEqual(ctx.data.year, 2027)
   assert.strictEqual(ctx.data.month, 1)
   assert.strictEqual(refreshCalls.length, 1)
+})
+
+test('周报分享卡文案组装（含环比/空态）', () => {
+  const text = calendarModule.buildShareText({
+    week_start: '2026-12-18', days: 7, activity_count: 4,
+    distance_km: 32.4, duration_h: 3.8,
+    pace_trend: [{ week: '2026-W51', avg_pace: "5'45\"", runs: 4 }],
+    avg_sleep_score: 79, avg_rpe: 13.2, prev_distance_km: 28.0,
+  })
+  assert.ok(text.includes('4 次活动'))
+  assert.ok(text.includes('32.4 km'))
+  assert.ok(text.includes("5'45\""))
+  assert.ok(text.includes('环比 +16%'))
+
+  const noData = calendarModule.buildShareText({ activity_count: 0, distance_km: 0, avg_sleep_score: null })
+  assert.ok(noData.includes('暂无训练数据'))
+  assert.ok(calendarModule.buildShareText(null).includes('暂无训练数据'))
 })
 
 test('点按无建议日期提示暂无建议；有建议日期弹层显示', async () => {
