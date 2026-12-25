@@ -4,9 +4,11 @@
 """
 from contextlib import asynccontextmanager
 from datetime import date as date_cls
+from typing import Literal
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from . import analysis, auth, coach, config, garmin_client, push, ratelimit, service, storage, wechat_mp, wecom
@@ -277,6 +279,83 @@ def advice_calendar(month: str, user_id: str = Depends(auth.current_user)):
     """返回指定月份（YYYY-MM）有 AI 建议的日期列表。"""
     dates = storage.list_advice_dates(DB, month, user_id)
     return {"month": month, "dates": dates}
+
+
+# ---- 四期：训练计划（课表） ----
+
+
+class PlanItemUpdate(BaseModel):
+    date: str
+    status: Literal["done", "skipped"]
+
+
+def _plan_regen_quota(user_id: str, today: str) -> None:
+    """配额钩子：按用户按日限制课表生成次数，超限 429（商业化预留）。"""
+    key = f"plan_regen:{user_id}:{today}"
+    count = int(storage.get_meta(DB, key) or 0)
+    if count >= config.PLAN_REGEN_LIMIT_PER_DAY:
+        raise HTTPException(
+            status_code=429,
+            detail=f"今日课表生成次数已用完（{config.PLAN_REGEN_LIMIT_PER_DAY} 次）",
+        )
+    storage.set_meta(DB, key, str(count + 1))
+
+
+@app.post("/api/coach/plan", dependencies=[Depends(advice_limiter.dependency("plan"))])
+def coach_plan(user_id: str = Depends(auth.current_user)):
+    """生成/重生成本周课表：LLM 输出 JSON 课表落 training_plans；
+
+    输出非 JSON 时降级为文本建议（存 advice 表），不报错。
+    """
+    today = date_cls.today().isoformat()
+    acts = storage.list_activities(DB, limit=200, user_id=user_id)
+    daily_rows = storage.list_daily(DB, days=30, user_id=user_id)
+    if not acts and not daily_rows:
+        raise HTTPException(status_code=400, detail="还没有数据，请先 POST /api/sync")
+    summary = analysis.summarize(acts, daily_rows)
+    if not coach.is_configured():
+        raise HTTPException(status_code=400, detail="未配置 LLM_API_KEY，请在 backend/.env 中填写")
+    _plan_regen_quota(user_id, today)
+    try:
+        raw = coach.get_plan(summary)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"LLM 调用失败: {e}")
+    items = coach.parse_plan(raw, today)
+    if items is None:
+        try:
+            advice = coach.get_advice(summary)
+        except Exception as e:
+            raise HTTPException(status_code=502, detail=f"LLM 调用失败: {e}")
+        storage.save_advice(DB, today, summary, advice, user_id)
+        row = storage.get_advice(DB, today, user_id)
+        return {
+            "week_start": today, "plan": None, "advice": advice,
+            "updated_at": row["updated_at"],
+        }
+    storage.save_plan(DB, today, items, user_id)
+    row = storage.get_plan(DB, today, user_id)
+    return {
+        "week_start": today, "plan": row["plan"], "advice": None,
+        "updated_at": row["updated_at"],
+    }
+
+
+@app.get("/api/coach/plan")
+def get_plan_by_week(week: str, user_id: str = Depends(auth.current_user)):
+    """取覆盖指定日期的课表；无计划返回空结构 200。"""
+    row = storage.get_plan(DB, week, user_id)
+    if not row:
+        return {"plan": None}
+    return row
+
+
+@app.patch("/api/coach/plan/item")
+def update_plan_item(payload: PlanItemUpdate, user_id: str = Depends(auth.current_user)):
+    """勾选课表条目完成状态；日期不在计划内 404。"""
+    row = storage.update_plan_status(DB, payload.date, payload.status, user_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="该日期不在当前训练计划中")
+    return row
 
 
 # ---- 二期：Garmin 账号自助绑定 ----
