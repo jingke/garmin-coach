@@ -4,6 +4,8 @@ LLM 只看到 analysis.summarize 的结构化摘要，不喂原始数据：
 省 token、保护隐私、输出更聚焦。
 """
 import json
+import re
+from datetime import date, timedelta
 
 import httpx
 
@@ -56,3 +58,96 @@ def get_advice(summary: dict) -> str:
     )
     resp.raise_for_status()
     return resp.json()["choices"][0]["message"]["content"]
+
+
+# --- 四期：结构化周计划（课表） ---
+
+PLAN_TYPES = ("easy", "tempo", "interval", "long", "rest", "cross")
+
+PLAN_SYSTEM_PROMPT = (
+    "你是一位经验丰富的跑步教练。用户会给你近期训练摘要（JSON），"
+    "请据此制定从今天起未来 7 天的训练课表。\n"
+    "只输出一个 JSON 数组，不要输出任何其他文字。每个元素是一天的安排，字段：\n"
+    '"date"：YYYY-MM-DD，必须落在今天起未来 7 天内；\n'
+    '"type"：以下之一 easy（轻松跑）|tempo（节奏跑）|interval（间歇）'
+    "|long（长距离）|rest（休息）|cross（交叉训练）；\n"
+    '"distance_km"：数字，公里数，rest/cross 可省略；\n'
+    '"pace"：配速区间字符串（如 "6:00-6:30/km"），可省略；\n'
+    '"note"：一句话要点，可省略。\n'
+    "强度分布要合理（easy 占比为主，每周至多 1 次间歇/节奏），"
+    "数据不足时保守安排，不要编造用户没做过的强度。"
+)
+
+
+def get_plan(summary: dict) -> str:
+    """调用 LLM 生成课表原始文本（解析由 parse_plan 负责，便于容错与测试）。"""
+    if not is_configured():
+        raise RuntimeError("未配置 LLM_API_KEY，请在 backend/.env 中填写")
+    payload = {
+        "model": config.LLM_MODEL,
+        "messages": [
+            {"role": "system", "content": PLAN_SYSTEM_PROMPT},
+            {"role": "user", "content": build_user_message(summary)},
+        ],
+    }
+    if config.LLM_TEMPERATURE:
+        payload["temperature"] = float(config.LLM_TEMPERATURE)
+    resp = httpx.post(
+        f"{config.LLM_BASE_URL.rstrip('/')}/chat/completions",
+        headers={"Authorization": f"Bearer {config.LLM_API_KEY}"},
+        json=payload,
+        timeout=60,
+    )
+    resp.raise_for_status()
+    return resp.json()["choices"][0]["message"]["content"]
+
+
+def parse_plan(text: str, today: str | date | None = None) -> list[dict] | None:
+    """从 LLM 输出提取并校验课表 JSON 数组；任何不合法都返回 None（调用方降级处理）。
+
+    - 提取首个 [...] 块容错 markdown 包裹；非 JSON / 非数组返回 None
+    - 每条必须：date 合法且在 [today, today+6] 内、type 属于 PLAN_TYPES
+    - distance_km 缺省为 None；数值非法则整条解析失败
+    """
+    if today is None:
+        today = date.today()
+    if isinstance(today, str):
+        today = date.fromisoformat(today)
+
+    m = re.search(r"\[.*\]", text, re.S)
+    if not m:
+        return None
+    try:
+        items = json.loads(m.group(0))
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(items, list) or not items:
+        return None
+
+    out = []
+    for it in items:
+        if not isinstance(it, dict):
+            return None
+        try:
+            d = date.fromisoformat(str(it.get("date", "")))
+        except ValueError:
+            return None
+        if not (today <= d <= today + timedelta(days=6)):
+            return None
+        t = str(it.get("type", "")).strip().lower()
+        if t not in PLAN_TYPES:
+            return None
+        dist = it.get("distance_km")
+        if dist is not None:
+            try:
+                dist = float(dist)
+            except (TypeError, ValueError):
+                return None
+        out.append({
+            "date": d.isoformat(),
+            "type": t,
+            "distance_km": dist,
+            "pace": it.get("pace"),
+            "note": it.get("note"),
+        })
+    return out
