@@ -57,6 +57,16 @@ CREATE TABLE IF NOT EXISTS user_bindings (
     email    TEXT NOT NULL,
     bound_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS training_plans (
+    user_id       TEXT NOT NULL DEFAULT '',
+    week_start    TEXT NOT NULL,   -- 生成日（ISO 日期），计划覆盖 [week_start, week_start+7)
+    plan_json     TEXT NOT NULL,   -- [{date,type,distance_km,pace,note}]
+    statuses_json TEXT NOT NULL DEFAULT '{}',  -- {date: done|skipped}
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT,
+    PRIMARY KEY (user_id, week_start)
+);
 """
 
 # 明细字段（garminconnect get_activity / get_activity_hr_in_timezones 拉取）
@@ -433,6 +443,103 @@ def list_advice_dates(db_path: Path, month: str, user_id: str = config.ANON_USER
             (user_id, f"{month}%"),
         ).fetchall()
     return [r["date"] for r in rows]
+
+
+# ---- 四期：训练计划（课表） ----
+
+
+def _load_plan_row(row) -> dict:
+    """training_plans 行 → 展示结构，statuses 合并进条目。"""
+    statuses = json.loads(row["statuses_json"] or "{}")
+    plan = json.loads(row["plan_json"])
+    for item in plan:
+        item["status"] = statuses.get(item["date"])
+    return {
+        "week_start": row["week_start"],
+        "plan": plan,
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def save_plan(
+    db_path: Path, week_start: str, plan_items: list[dict],
+    user_id: str = config.ANON_USER,
+) -> None:
+    """按 (user_id, week_start) upsert 整份课表；已勾选状态保留不丢。"""
+    from datetime import datetime
+    now = datetime.now().isoformat()
+    with connect(db_path) as conn:
+        row = conn.execute(
+            "SELECT statuses_json, created_at FROM training_plans"
+            " WHERE user_id = ? AND week_start = ?",
+            (user_id, week_start),
+        ).fetchone()
+        statuses = row["statuses_json"] if row else "{}"
+        created_at = row["created_at"] if row else now
+        conn.execute(
+            """
+            INSERT INTO training_plans
+                (user_id, week_start, plan_json, statuses_json, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(user_id, week_start) DO UPDATE SET
+                plan_json = excluded.plan_json,
+                statuses_json = excluded.statuses_json,
+                updated_at = excluded.updated_at
+            """,
+            (
+                user_id,
+                week_start,
+                json.dumps(plan_items, ensure_ascii=False),
+                statuses,
+                created_at,
+                now,
+            ),
+        )
+
+
+def get_plan(db_path: Path, week: str, user_id: str = config.ANON_USER) -> dict | None:
+    """取覆盖指定日期的计划（week_start <= week < week_start+7 天），无则 None。"""
+    from datetime import date, timedelta
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            "SELECT * FROM training_plans WHERE user_id = ? ORDER BY week_start DESC",
+            (user_id,),
+        ).fetchall()
+    for row in rows:
+        start = date.fromisoformat(row["week_start"])
+        if start <= date.fromisoformat(week) < start + timedelta(days=7):
+            return _load_plan_row(row)
+    return None
+
+
+def update_plan_status(
+    db_path: Path, date: str, status: str, user_id: str = config.ANON_USER,
+) -> dict | None:
+    """对覆盖 date 的计划勾选条目状态；无计划或日期不在计划内返回 None。"""
+    from datetime import datetime
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            "SELECT * FROM training_plans WHERE user_id = ? ORDER BY week_start DESC",
+            (user_id,),
+        ).fetchall()
+        for row in rows:
+            plan = json.loads(row["plan_json"])
+            if any(i.get("date") == date for i in plan):
+                statuses = json.loads(row["statuses_json"] or "{}")
+                statuses[date] = status
+                conn.execute(
+                    "UPDATE training_plans SET statuses_json = ?, updated_at = ?"
+                    " WHERE user_id = ? AND week_start = ?",
+                    (
+                        json.dumps(statuses, ensure_ascii=False),
+                        datetime.now().isoformat(),
+                        user_id,
+                        row["week_start"],
+                    ),
+                )
+                return _load_plan_row({**row, "statuses_json": json.dumps(statuses)})
+    return None
 
 
 # ---- 二期：Garmin 账号绑定状态（token 目录在文件系统，库里只存邮箱与状态） ----

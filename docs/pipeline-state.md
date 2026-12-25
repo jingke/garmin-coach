@@ -1,6 +1,6 @@
 # 流水线状态（SM 维护）
 
-当前阶段: 四期 ARCH 完成（docs/architecture-phase4.md，PM 抽查通过，待 Dev 拆任务实现）
+当前阶段: 四期 REVIEW DONE（无 blocker，见 docs/review-phase4.md，待开 PR → 用户确认合并）
 上期: DONE（三期恢复度面板+周报分享卡+wecom 定时推送，PR #10 已合并 c34cc70）
 证据: pytest 96 passed；miniprogram logic 11 passed；frontend build 绿
 评审: 2 个 blocker 已修复（告警异常兜底/RHR 基线近7天），见 docs/review-phase3.md

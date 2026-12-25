@@ -22,4 +22,12 @@ export const api = {
   advice: () => request('/api/coach/advice', { method: 'POST' }),
   adviceByDate: (date) => request(`/api/coach/advice?date=${date}`),
   adviceCalendar: (month) => request(`/api/coach/advice/calendar?month=${month}`),
+  genPlan: () => request('/api/coach/plan', { method: 'POST' }),
+  getPlan: (week) => request(`/api/coach/plan?week=${week}`),
+  patchPlanItem: (date, status) =>
+    request('/api/coach/plan/item', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ date, status }),
+    }),
 }

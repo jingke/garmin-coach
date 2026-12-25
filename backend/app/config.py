@@ -53,4 +53,7 @@ WECOM_ENCODING_AES_KEY = os.getenv("WECOM_ENCODING_AES_KEY", "")
 
 # 定时推送（三期）：开关默认关；OWNER_ID 是企业微信成员 userid（与 mp openid 不同体系）
 WECOM_DAILY_PUSH = os.getenv("WECOM_DAILY_PUSH", "false").lower() == "true"
+
+# 四期：课表重新生成配额钩子（商业化前按用户按日限流，默认宽松）
+PLAN_REGEN_LIMIT_PER_DAY = int(os.getenv("PLAN_REGEN_LIMIT_PER_DAY", "10"))
 WECOM_OWNER_ID = os.getenv("WECOM_OWNER_ID", "")

@@ -141,6 +141,49 @@ test('生成建议后刷新日历并弹出今日建议', async () => {
   assert.strictEqual(ctx.data.loading, false)
 })
 
+// ---- 四期：训练课表 ----
+test('decoratePlan 格式化课表条目（标签/类型/距离）', () => {
+  const out = calendarModule.decoratePlan([
+    { date: '2026-12-25', type: 'easy', distance_km: 5, pace: null, note: null, status: null },
+    { date: '2026-12-26', type: 'rest', distance_km: null, status: null },
+    { date: '2026-12-27', type: 'long', distance_km: 15, status: 'skipped' },
+  ])
+  assert.strictEqual(out[0].label, '12-25 周五')
+  assert.strictEqual(out[0].typeLabel, '轻松跑')
+  assert.strictEqual(out[0].distText, '5 km')
+  assert.strictEqual(out[1].distText, '-')
+  assert.strictEqual(out[2].typeLabel, '长距离')
+  assert.strictEqual(out[2].status, 'skipped')
+})
+
+test('loadPlan 拉取本周课表并格式化', async () => {
+  const ctx = makeCtx({ plan: null })
+  ctx.loadPlan()
+  await flushRequest({ week_start: '2026-12-25', plan: [
+    { date: '2026-12-25', type: 'easy', distance_km: 5, status: null },
+  ] })
+  assert.strictEqual(ctx.data.plan.length, 1)
+  assert.strictEqual(ctx.data.plan[0].typeLabel, '轻松跑')
+})
+
+test('generatePlan 生成课表；降级时显示文本建议', async () => {
+  const ctx = makeCtx({ plan: null })
+  ctx.generatePlan()
+  await flushRequest({ week_start: '2026-12-25', plan: null, advice: '文本建议' })
+  assert.strictEqual(ctx.data.plan, null)
+  assert.strictEqual(ctx.data.planAdvice, '文本建议')
+  assert.strictEqual(ctx.data.planLoading, false)
+})
+
+test('markPlanItem 勾选后回写课表状态', async () => {
+  const ctx = makeCtx({ plan: null })
+  ctx.markPlanItem({ currentTarget: { dataset: { date: '2026-12-25', status: 'done' } } })
+  await flushRequest({ week_start: '2026-12-25', plan: [
+    { date: '2026-12-25', type: 'easy', distance_km: 5, status: 'done' },
+  ] })
+  assert.strictEqual(ctx.data.plan[0].status, 'done')
+})
+
 // ---- 仪表盘格式化 ----
 global.Page = (cfg) => { captured = cfg }
 require('../pages/dashboard/dashboard.js')

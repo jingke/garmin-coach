@@ -184,6 +184,106 @@ function Dashboard() {
   )
 }
 
+/* ============ 本周训练课表（四期） ============ */
+const PLAN_TYPE_LABELS = {
+  easy: '轻松跑', tempo: '节奏跑', interval: '间歇',
+  long: '长距离', rest: '休息', cross: '交叉训练',
+}
+const PLAN_WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+
+function localToday() {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+function WeekPlan() {
+  const [plan, setPlan] = useState(null)
+  const [adviceFallback, setAdviceFallback] = useState(null)
+  const [llmReady, setLlmReady] = useState(true)
+  const [loading, setLoading] = useState(false)
+  const [message, setMessage] = useState('')
+
+  const load = async () => {
+    try {
+      const [health, r] = await Promise.all([api.health(), api.getPlan(localToday())])
+      setLlmReady(health.llm_configured)
+      setPlan(r.plan)
+    } catch (e) {
+      setMessage(e.message)
+    }
+  }
+
+  useEffect(() => { load() }, [])
+
+  const generate = async () => {
+    setLoading(true)
+    setMessage('')
+    try {
+      const r = await api.genPlan()
+      setPlan(r.plan)
+      setAdviceFallback(r.advice)
+      if (r.advice) setMessage('LLM 未输出标准课表，已降级为文本建议')
+    } catch (e) {
+      setMessage(e.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const mark = async (item, status) => {
+    if (item.status === status) return
+    try {
+      const r = await api.patchPlanItem(item.date, status)
+      setPlan(r.plan)
+    } catch (e) {
+      setMessage(e.message)
+    }
+  }
+
+  return (
+    <div className="mb-6 p-4 rounded-xl bg-slate-900 border border-slate-800">
+      <div className="flex items-center justify-between mb-3">
+        <h3 className="font-semibold">本周课表</h3>
+        <button onClick={generate} disabled={loading || !llmReady}
+          title={llmReady ? '' : '未配置 LLM_API_KEY'}
+          className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-sm">
+          {loading ? '生成中…' : plan ? '重新生成' : '生成本周计划'}
+        </button>
+      </div>
+      {message && <div className="mb-3 p-2 rounded-lg bg-slate-800 text-xs">{message}</div>}
+      {!plan && !adviceFallback && (
+        <p className="text-sm text-slate-400">
+          {llmReady ? '还没有课表，点击生成未来 7 天训练计划' : '未配置 LLM，无法生成课表'}
+        </p>
+      )}
+      {adviceFallback && <p className="whitespace-pre-wrap text-sm leading-relaxed">{adviceFallback}</p>}
+      {plan && (
+        <ul className="space-y-1.5">
+          {plan.map((item) => {
+            const d = new Date(`${item.date}T00:00:00`)
+            const label = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${PLAN_WEEKDAYS[d.getDay()]}`
+            return (
+              <li key={item.date}
+                className={`flex items-center gap-3 text-sm rounded-lg px-2 py-1.5 bg-slate-800/60 ${
+                  item.status === 'done' ? 'line-through opacity-50' : ''}${
+                  item.status === 'skipped' ? 'opacity-40' : ''}`}>
+                <span className="w-20 shrink-0 text-slate-400">{label}</span>
+                <span className="w-14 shrink-0 font-medium">{PLAN_TYPE_LABELS[item.type] || item.type}</span>
+                <span className="w-16 shrink-0">{item.distance_km ? `${item.distance_km} km` : '-'}</span>
+                <span className="flex-1 truncate text-slate-400">{[item.pace, item.note].filter(Boolean).join(' · ')}</span>
+                <button onClick={() => mark(item, 'done')}
+                  className={`px-2 py-0.5 rounded text-xs ${item.status === 'done' ? 'bg-emerald-600' : 'bg-slate-700 hover:bg-slate-600'}`}>完成</button>
+                <button onClick={() => mark(item, 'skipped')}
+                  className={`px-2 py-0.5 rounded text-xs ${item.status === 'skipped' ? 'bg-amber-600' : 'bg-slate-700 hover:bg-slate-600'}`}>跳过</button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </div>
+  )
+}
+
 /* ============ 建议日历 ============ */
 function CalendarView() {
   const [cursor, setCursor] = useState(() => {
@@ -277,6 +377,8 @@ function CalendarView() {
       </div>
 
       {message && <div className="mb-4 p-3 rounded-lg bg-slate-800 text-sm">{message}</div>}
+
+      <WeekPlan />
 
       <div onMouseLeave={() => setPopup(null)}>
         {/* 日历网格 */}
