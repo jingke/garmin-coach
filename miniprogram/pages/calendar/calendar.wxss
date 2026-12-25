@@ -178,3 +178,88 @@
   width: 300px;
   height: 400px;
 }
+
+/* 四期：本周课表 */
+.plan-card {
+  background: #0f172a;
+  border: 1rpx solid #1e293b;
+  border-radius: 16rpx;
+  padding: 20rpx 24rpx;
+  margin-bottom: 24rpx;
+}
+
+.plan-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12rpx;
+}
+
+.plan-title {
+  font-size: 28rpx;
+  font-weight: 600;
+}
+
+.plan-empty,
+.plan-advice {
+  font-size: 24rpx;
+  color: #64748b;
+  padding: 12rpx 0;
+}
+
+.plan-item {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  background: #1e293b;
+  border-radius: 12rpx;
+  padding: 14rpx 18rpx;
+  margin-top: 10rpx;
+  font-size: 24rpx;
+}
+
+.plan-item.done {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+
+.plan-item.skipped {
+  opacity: 0.4;
+}
+
+.plan-date {
+  color: #64748b;
+  flex: none;
+}
+
+.plan-type {
+  font-weight: 500;
+  flex: none;
+  width: 90rpx;
+}
+
+.plan-dist {
+  flex: 1;
+  color: #94a3b8;
+}
+
+.plan-actions {
+  display: flex;
+  gap: 10rpx;
+  flex: none;
+}
+
+.btn-plan {
+  background: #334155;
+  color: #e2e8f0;
+  font-size: 22rpx;
+  margin: 0;
+}
+
+.btn-plan.btn-done {
+  background: #059669;
+}
+
+.btn-plan.btn-skip {
+  background: #d97706;
+}

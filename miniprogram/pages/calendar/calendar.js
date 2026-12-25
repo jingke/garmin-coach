@@ -35,6 +35,23 @@ function buildShareText(r) {
   return buildShareLines(r).join(' · ')
 }
 
+// 四期：训练课表展示格式化（纯函数，node 可测）
+const PLAN_TYPE_LABELS = {
+  easy: '轻松跑', tempo: '节奏跑', interval: '间歇',
+  long: '长距离', rest: '休息', cross: '交叉训练',
+}
+const PLAN_WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六']
+
+function decoratePlan(plan) {
+  if (!plan) return null
+  return plan.map((item) => ({
+    ...item,
+    label: `${item.date.slice(5)} 周${PLAN_WEEKDAYS[new Date(`${item.date}T00:00:00`).getDay()]}`,
+    typeLabel: PLAN_TYPE_LABELS[item.type] || item.type,
+    distText: item.distance_km ? `${item.distance_km} km` : '-',
+  }))
+}
+
 Page({
   data: {
     year: 0,
@@ -44,6 +61,9 @@ Page({
     shareImage: '',
     loading: false,
     message: '',
+    plan: null,        // 四期：本周课表（decoratePlan 格式化后）
+    planAdvice: '',    // LLM 未输出 JSON 时的降级文本建议
+    planLoading: false,
   },
 
   onShow() {
@@ -52,6 +72,7 @@ Page({
       this.setData({ year: now.getFullYear(), month: now.getMonth() + 1 })
     }
     this.refresh()
+    this.loadPlan()
   },
 
   refresh() {
@@ -198,6 +219,40 @@ Page({
   // 阻止点弹层内容误触关闭
   noop() {},
 
+  // ---- 四期：训练课表 ----
+
+  loadPlan() {
+    const app = getApp()
+    const now = new Date()
+    const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+    const load = () => request(`/api/coach/plan?week=${todayStr}`)
+      .then((r) => this.setData({ plan: decoratePlan(r.plan) }))
+      .catch(() => {}) // 课表是增强功能，失败不打扰日历主流程
+    if (app.globalData.token) load()
+    else app.ready.then(load).catch(() => {})
+  },
+
+  generatePlan() {
+    this.setData({ planLoading: true, message: '' })
+    request('/api/coach/plan', { method: 'POST' })
+      .then((r) => {
+        this.setData({
+          plan: decoratePlan(r.plan),
+          planAdvice: r.plan ? '' : (r.advice || ''),
+          planLoading: false,
+        })
+        wx.showToast({ title: r.plan ? '课表已生成' : '已降级为文本建议', icon: 'none' })
+      })
+      .catch((e) => this.setData({ planLoading: false, message: e.message }))
+  },
+
+  markPlanItem(e) {
+    const { date, status } = e.currentTarget.dataset
+    request('/api/coach/plan/item', { method: 'PATCH', data: { date, status } })
+      .then((r) => this.setData({ plan: decoratePlan(r.plan) }))
+      .catch((err) => this.setData({ message: err.message }))
+  },
+
   generateAdvice() {
     this.setData({ loading: true, message: '' })
     request('/api/coach/advice', { method: 'POST' })
@@ -211,4 +266,4 @@ Page({
   },
 })
 
-module.exports = { buildShareLines, buildShareText }
+module.exports = { buildShareLines, buildShareText, decoratePlan }

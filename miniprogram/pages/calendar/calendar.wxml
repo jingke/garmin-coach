@@ -13,6 +13,43 @@
 
   <view class="message" wx:if="{{message}}">{{message}}</view>
 
+  <!-- 四期：本周训练课表 -->
+  <view class="plan-card">
+    <view class="plan-head">
+      <text class="plan-title">本周课表</text>
+      <button class="btn btn-primary" size="mini" disabled="{{planLoading}}" bindtap="generatePlan">
+        {{planLoading ? '生成中…' : (plan ? '重新生成' : '生成本周计划')}}
+      </button>
+    </view>
+    <view class="plan-empty" wx:if="{{!plan && !planAdvice}}">还没有课表，点右上角生成未来 7 天训练计划</view>
+    <view class="plan-advice" wx:if="{{planAdvice}}">{{planAdvice}}</view>
+    <view
+      class="plan-item {{item.status === 'done' ? 'done' : ''}} {{item.status === 'skipped' ? 'skipped' : ''}}"
+      wx:for="{{plan}}"
+      wx:key="date"
+    >
+      <text class="plan-date">{{item.label}}</text>
+      <text class="plan-type">{{item.typeLabel}}</text>
+      <text class="plan-dist">{{item.distText}}</text>
+      <view class="plan-actions">
+        <button
+          class="btn btn-plan {{item.status === 'done' ? 'btn-done' : ''}}"
+          size="mini"
+          data-date="{{item.date}}"
+          data-status="done"
+          bindtap="markPlanItem"
+        >完成</button>
+        <button
+          class="btn btn-plan {{item.status === 'skipped' ? 'btn-skip' : ''}}"
+          size="mini"
+          data-date="{{item.date}}"
+          data-status="skipped"
+          bindtap="markPlanItem"
+        >跳过</button>
+      </view>
+    </view>
+  </view>
+
   <view class="grid">
     <view class="row">
       <text class="cell wnum head">W</text>
