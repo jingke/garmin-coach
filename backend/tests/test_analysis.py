@@ -23,6 +23,60 @@ def test_weekly_volume_groups_by_iso_week():
     assert weeks[1]["count"] == 1
 
 
+# --- 四期：计划完成度 ---
+
+def _plan_item(day, type="easy", dist=5.0, status=None):
+    return {"date": f"2026-09-{day:02d}", "type": type,
+            "distance_km": dist, "pace": None, "note": None, "status": status}
+
+
+def test_plan_completion_basic():
+    items = [_plan_item(1, "easy", 5, "done"), _plan_item(2, "rest", None), _plan_item(3, "long", 15)]
+    res = analysis.plan_completion(items, [_act(1, 4000, 1200), _act(3, 16000, 5400)])
+    assert res["planned_km"] == 20.0
+    assert res["actual_km"] == 20.0
+    assert res["completion_rate"] == 0.5   # 非 rest 2 条，done 1 条
+
+
+def test_plan_completion_all_skipped_or_no_runnable():
+    items = [_plan_item(1, "easy", 5, "skipped"), _plan_item(2, "rest", None, "skipped")]
+    res = analysis.plan_completion(items, [])
+    assert res["completion_rate"] == 0.0
+
+    only_rest = [_plan_item(1, "rest"), _plan_item(2, "rest")]
+    res = analysis.plan_completion(only_rest, [])
+    assert res["completion_rate"] is None  # 无可完成条目
+
+
+def test_plan_completion_cross_month_boundary():
+    # 计划跨月（09-30 ~ 10-01），活动窗口也跨月
+    items = [_plan_item(30, "easy", 5, "done"),
+             {"date": "2026-10-01", "type": "long", "distance_km": 10,
+              "pace": None, "note": None, "status": "done"}]
+    acts = [_act(30, 5000, 1500),
+            {"start_time": "2026-10-01 07:00:00", "distance_m": 10000,
+             "duration_s": 3600, "sport": "running"}]
+    res = analysis.plan_completion(items, acts)
+    assert res["planned_km"] == 15.0
+    assert res["actual_km"] == 15.0
+    assert res["completion_rate"] == 1.0
+
+
+def test_weekly_report_includes_plan():
+    acts = [_act(4, 5000, 1500), _act(5, 10000, 3300)]
+    daily = []
+    items = [_plan_item(4, "easy", 5, "done"), _plan_item(5, "tempo", 10)]
+    report = analysis.weekly_report(acts, daily, today="2026-09-06", plan_items=items)
+    assert report["plan"]["planned_km"] == 15.0
+    assert report["plan"]["actual_km"] == 15.0
+    assert report["plan"]["completion_rate"] == 0.5
+
+
+def test_weekly_report_plan_none_without_items():
+    report = analysis.weekly_report([], [], today="2026-09-06")
+    assert report["plan"] is None
+
+
 def test_pace_trend_filters_outliers_and_formats():
     acts = [
         _act(1, 10000, 3300),          # 5'30"/km，有效

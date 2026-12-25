@@ -274,9 +274,23 @@ def recovery_series(daily_rows: list[dict]) -> dict:
 
 # --- 三期：周报 ---
 
+
+def plan_completion(plan_items: list[dict], activities: list[dict]) -> dict:
+    """课表完成度：计划/实际距离 + 完成率（done 数 / 非 rest 条目数）。"""
+    planned_km = sum(i.get("distance_km") or 0 for i in plan_items)
+    actual_km = sum(a.get("distance_m") or 0 for a in activities) / 1000
+    runnable = [i for i in plan_items if i.get("type") != "rest"]
+    done = [i for i in runnable if i.get("status") == "done"]
+    return {
+        "planned_km": round(planned_km, 2),
+        "actual_km": round(actual_km, 2),
+        "completion_rate": round(len(done) / len(runnable), 2) if runnable else None,
+    }
+
 def weekly_report(
     activities: list[dict], daily: list[dict], today: str | None = None,
     days: int = 7,
+    plan_items: list[dict] | None = None,
 ) -> dict:
     """rolling 最近 7 天（含今天）+ 前一个 7 天环比，避免跨月跨年周界问题。"""
     if today is None:
@@ -299,7 +313,7 @@ def weekly_report(
     dur = sum(a.get("duration_s") or 0 for a in cur)
     rpe = [a["rpe"] for a in cur if a.get("rpe")]
     sleep = [d["sleep_score"] for d in cur_daily if d.get("sleep_score")]
-    return {
+    report = {
         "week_start": start.strftime("%Y-%m-%d"),
         "days": days,
         "activity_count": len(cur),
@@ -310,3 +324,5 @@ def weekly_report(
         "avg_sleep_score": round(sum(sleep) / len(sleep), 1) if sleep else None,
         "prev_distance_km": round(sum(a.get("distance_m") or 0 for a in prev) / 1000, 2),
     }
+    report["plan"] = plan_completion(plan_items, cur) if plan_items else None
+    return report

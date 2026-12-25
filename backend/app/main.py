@@ -233,7 +233,10 @@ def analysis_weekly_report(user_id: str = Depends(auth.current_user)):
     """rolling 最近 7 天周报数据（含环比），小程序分享卡数据源。"""
     acts = storage.list_activities(DB, limit=500, user_id=user_id)
     daily_rows = storage.list_daily(DB, days=14, user_id=user_id)
-    return analysis.weekly_report(acts, daily_rows)
+    plan_row = storage.get_plan(DB, date_cls.today().isoformat(), user_id)
+    return analysis.weekly_report(
+        acts, daily_rows, plan_items=plan_row["plan"] if plan_row else None,
+    )
 
 
 @app.post("/api/coach/advice", dependencies=[Depends(advice_limiter.dependency("advice"))])
