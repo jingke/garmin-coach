@@ -1,4 +1,5 @@
 const { request } = require('../../utils/request.js')
+const { fmtTeLabel } = require('../../utils/format.js')
 
 function fmtDuration(seconds) {
   if (!seconds) return '-'
@@ -54,6 +55,7 @@ Page({
             km: s.distance_m ? (s.distance_m / 1000).toFixed(2) : null,
             dur: fmtDuration(s.duration_s),
             pace: fmtPace(s.distance_m, s.duration_s),
+            te_label: fmtTeLabel(s.te_label),
           },
           zones: zones.length ? zones : null,
           mapPoints: track.map(([lat, lng]) => ({ latitude: lat, longitude: lng })),
