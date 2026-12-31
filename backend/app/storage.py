@@ -67,7 +67,25 @@ CREATE TABLE IF NOT EXISTS training_plans (
     updated_at    TEXT,
     PRIMARY KEY (user_id, week_start)
 );
+
+CREATE TABLE IF NOT EXISTS coach_chats (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    TEXT NOT NULL,
+    role       TEXT NOT NULL,  -- user | assistant
+    content    TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_chats_user ON coach_chats(user_id, id);
 """
+
+# 活动列表/导出共用列（展示口径，改动需双端同步）
+ACTIVITY_LIST_COLUMNS = ", ".join((
+    "activity_id", "start_time", "name", "sport", "distance_m",
+    "duration_s", "avg_hr", "max_hr", "calories",
+    "rpe", "feel", "training_load", "aerobic_te", "anaerobic_te",
+    "te_label", "avg_cadence", "elevation_gain",
+))
 
 # 明细字段（garminconnect get_activity / get_activity_hr_in_timezones 拉取）
 ACTIVITY_DETAIL_COLUMNS = {
@@ -326,10 +344,7 @@ def list_activities(
     with connect(db_path) as conn:
         rows = conn.execute(
             f"""
-            SELECT activity_id, start_time, name, sport, distance_m,
-                   duration_s, avg_hr, max_hr, calories,
-                   rpe, feel, training_load, aerobic_te, anaerobic_te,
-                   te_label, avg_cadence, elevation_gain, hr_zones_json
+            SELECT {ACTIVITY_LIST_COLUMNS}, hr_zones_json
             FROM activities
             WHERE user_id = ? AND sport NOT IN ({placeholders})
             ORDER BY start_time DESC LIMIT ? OFFSET ?
@@ -337,6 +352,78 @@ def list_activities(
             (user_id, *EXCLUDED_SPORTS, limit, offset),
         ).fetchall()
     return [dict(r) for r in rows]
+
+
+def list_activities_all(
+    db_path: Path, user_id: str = config.ANON_USER,
+) -> list[dict]:
+    """导出用：当前用户全部活动，不截断；列与 list_activities 共用常量。"""
+    placeholders = ",".join("?" * len(EXCLUDED_SPORTS))
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            f"""
+            SELECT {ACTIVITY_LIST_COLUMNS}
+            FROM activities
+            WHERE user_id = ? AND sport NOT IN ({placeholders})
+            ORDER BY start_time DESC
+            """,
+            (user_id, *EXCLUDED_SPORTS),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def list_daily_range(
+    db_path: Path, days: int, user_id: str = config.ANON_USER,
+) -> list[dict]:
+    """导出用：最近 days 天日汇总，时间升序（与 list_daily 的降序相反）。"""
+    days = max(1, min(days, 366))  # 非正 LIMIT 会拖出全表
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT date, steps, resting_hr, stress_avg, sleep_score
+            FROM daily_summaries
+            WHERE user_id = ?
+            ORDER BY date DESC LIMIT ?
+            """,
+            (user_id, days),
+        ).fetchall()
+    return [dict(r) for r in reversed(rows)]
+
+
+def save_chat(db_path: Path, user_id: str, role: str, content: str) -> int:
+    """追加一条教练对话消息，返回消息 id。"""
+    from datetime import datetime
+
+    with connect(db_path) as conn:
+        cur = conn.execute(
+            "INSERT INTO coach_chats(user_id, role, content, created_at)"
+            " VALUES (?, ?, ?, ?)",
+            (user_id, role, content, datetime.now().isoformat(timespec="seconds")),
+        )
+        return cur.lastrowid
+
+
+def list_chats(
+    db_path: Path, user_id: str, limit: int = 50,
+) -> list[dict]:
+    """当前用户最近 limit 条对话，时间升序返回。"""
+    limit = max(1, limit)  # 非正 LIMIT 会拖出全表
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT id, role, content, created_at FROM (
+                SELECT id, role, content, created_at FROM coach_chats
+                WHERE user_id = ? ORDER BY id DESC LIMIT ?
+            ) ORDER BY id ASC
+            """,
+            (user_id, limit),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def clear_chats(db_path: Path, user_id: str) -> None:
+    with connect(db_path) as conn:
+        conn.execute("DELETE FROM coach_chats WHERE user_id = ?", (user_id,))
 
 
 def get_activity(db_path: Path, activity_id: int, user_id: str = config.ANON_USER) -> dict | None:

@@ -1,6 +1,7 @@
 """main.py 接口测试：周趋势、活动详情新响应形状。"""
 import json
 import tempfile
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -146,13 +147,17 @@ def test_recovery_endpoint_empty():
 
 
 def test_weekly_report_endpoint():
+    # 用真实当天日期：该接口按 date.today() rolling 7 天，写死日期会过期
+    today = date.today().strftime("%Y-%m-%d")
     acts = [
-        {"start_time": "2026-12-23 07:00:00", "distance_m": 10000, "duration_s": 3300,
+        {"start_time": f"{today} 07:00:00", "distance_m": 10000, "duration_s": 3300,
          "sport": "running", "rpe": 12.0},
     ]
+    daily = [{"date": today, "steps": 8000, "resting_hr": 50,
+              "stress_avg": 30, "sleep_score": 80}]
     with patch_list(acts), pytest.importorskip("unittest.mock").patch(
         "app.main.storage.list_daily",
-        return_value=[_daily_row(23, sleep=80)],
+        return_value=daily,
     ):
         r = client.get("/api/analysis/weekly-report")
     assert r.status_code == 200

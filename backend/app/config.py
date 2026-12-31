@@ -56,4 +56,6 @@ WECOM_DAILY_PUSH = os.getenv("WECOM_DAILY_PUSH", "false").lower() == "true"
 
 # 四期：课表重新生成配额钩子（商业化前按用户按日限流，默认宽松）
 PLAN_REGEN_LIMIT_PER_DAY = int(os.getenv("PLAN_REGEN_LIMIT_PER_DAY", "10"))
+# 五期：教练追问按用户按日上限（配额钩子，商业化预留）
+CHAT_DAILY_LIMIT = int(os.getenv("CHAT_DAILY_LIMIT", "50"))
 WECOM_OWNER_ID = os.getenv("WECOM_OWNER_ID", "")

@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
-from . import analysis, auth, coach, config, garmin_client, push, ratelimit, service, storage, wechat_mp, wecom
+from . import analysis, auth, coach, config, exporting, garmin_client, push, ratelimit, service, storage, wechat_mp, wecom
 
 
 @asynccontextmanager
@@ -359,6 +359,126 @@ def update_plan_item(payload: PlanItemUpdate, user_id: str = Depends(auth.curren
     if not row:
         raise HTTPException(status_code=404, detail="该日期不在当前训练计划中")
     return row
+
+
+# ---- 五期：数据导出 ----
+
+
+@app.get("/api/export/activities")
+def export_activities(
+    format: Literal["csv", "json"] = "csv",
+    user_id: str = Depends(auth.current_user),
+):
+    rows = storage.list_activities_all(DB, user_id)
+    body, media_type = exporting.export_payload(
+        rows, "activities", format, date_cls.today().strftime("%Y%m%d")
+    )
+    fname = f"garmin_activities_{date_cls.today().strftime('%Y%m%d')}.{format}"
+    return Response(
+        content=body, media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
+
+
+@app.get("/api/export/daily")
+def export_daily(
+    days: int = Query(180, ge=1),
+    format: Literal["csv", "json"] = "csv",
+    user_id: str = Depends(auth.current_user),
+):
+    rows = storage.list_daily_range(DB, min(days, 366), user_id)
+    body, media_type = exporting.export_payload(
+        rows, "daily", format, date_cls.today().strftime("%Y%m%d")
+    )
+    fname = f"garmin_daily_{date_cls.today().strftime('%Y%m%d')}.{format}"
+    return Response(
+        content=body, media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
+
+
+# ---- 五期：教练追问对话 ----
+
+CHAT_MAX_MESSAGE_LEN = 2000
+
+
+class ChatMessage(BaseModel):
+    message: str
+
+
+def _chat_quota_exhausted(user_id: str, today: str) -> bool:
+    """配额钩子：按用户按日限制追问次数（商业化预留）。仅预检，成功后才计数。"""
+    key = f"chat:{user_id}:{today}"
+    try:
+        count = int(storage.get_meta(DB, key) or 0)
+    except ValueError:
+        count = 0
+    return count >= config.CHAT_DAILY_LIMIT
+
+
+def _chat_quota_consume(user_id: str, today: str) -> None:
+    key = f"chat:{user_id}:{today}"
+    count = int(storage.get_meta(DB, key) or 0)
+    storage.set_meta(DB, key, str(count + 1))
+
+
+@app.post("/api/coach/chat", dependencies=[Depends(advice_limiter.dependency("chat"))])
+def coach_chat(body: ChatMessage, user_id: str = Depends(auth.current_user)):
+    """教练多轮追问：上下文 = 当日 advice 存档 summary（无则现算）+ 最近 10 轮。"""
+    message = (body.message or "").strip()
+    if not message:
+        raise HTTPException(status_code=400, detail="消息不能为空")
+    if len(message) > CHAT_MAX_MESSAGE_LEN:
+        raise HTTPException(status_code=400, detail="消息过长（最多 2000 字符）")
+    if not coach.is_configured():
+        raise HTTPException(status_code=400, detail="未配置 LLM_API_KEY，请在 backend/.env 中填写")
+    today = date_cls.today().isoformat()
+    if _chat_quota_exhausted(user_id, today):
+        raise HTTPException(
+            status_code=429,
+            detail=f"今日追问次数已用完（{config.CHAT_DAILY_LIMIT} 次）",
+        )
+
+    try:
+        row = storage.get_advice(DB, today, user_id)
+        if row:
+            summary = row["summary"]
+        else:
+            acts = storage.list_activities(DB, limit=200, user_id=user_id)
+            daily_rows = storage.list_daily(DB, days=30, user_id=user_id)
+            summary = analysis.summarize(acts, daily_rows)
+
+        history = storage.list_chats(DB, user_id, limit=2 * coach.CHAT_MAX_HISTORY_ROUNDS)
+        reply = coach.get_chat_reply(summary, history, message)
+    except HTTPException:
+        raise
+    except RuntimeError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"LLM 调用失败: {e}")
+
+    _chat_quota_consume(user_id, today)  # 成功才扣额度，失败重试不消耗
+    try:
+        storage.save_chat(DB, user_id, "user", message)
+        chat_id = storage.save_chat(DB, user_id, "assistant", reply)
+    except Exception:
+        # 落库失败不阻断回复，仅本次对话不记入历史
+        chat_id = None
+    return {"reply": reply, "id": chat_id}
+
+
+@app.get("/api/coach/chat")
+def coach_chat_history(
+    limit: int = Query(50, ge=1, le=100),
+    user_id: str = Depends(auth.current_user),
+):
+    return {"items": storage.list_chats(DB, user_id, limit=limit)}
+
+
+@app.delete("/api/coach/chat")
+def coach_chat_clear(user_id: str = Depends(auth.current_user)):
+    storage.clear_chats(DB, user_id)
+    return Response(status_code=204)
 
 
 # ---- 二期：Garmin 账号自助绑定 ----

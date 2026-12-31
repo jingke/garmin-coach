@@ -1,6 +1,10 @@
 # 流水线状态（SM 维护）
 
-当前阶段: DONE（四期训练计划课表，PR #11 已合并 332b808）
+当前阶段: PR OPEN（五期数据导出+教练追问对话，PR #12 待合并）
+证据: pytest 157 passed；frontend build 绿；miniprogram logic 15 passed
+评审: 双层并行 22 findings → 15 修复 / 6 defer / 噪声 4，无 blocker，见 docs/review-phase5.md
+工件: docs/prd-phase5.md / docs/architecture-phase5.md / docs/review-phase5.md
+上期 DONE: 四期训练计划课表，PR #11 已合并 332b808
 证据: pytest 115 passed；miniprogram logic 15 passed；frontend build 绿
 评审: 无 blocker，见 docs/review-phase4.md
 工件: docs/plan-new-features.md / docs/prd-phase4.md / docs/architecture-phase4.md / docs/review-phase4.md
