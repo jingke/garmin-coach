@@ -1,6 +1,6 @@
 # 流水线状态（SM 维护）
 
-当前阶段: REVIEW DONE（五期数据导出+教练追问对话，待开 PR）
+当前阶段: PR OPEN（五期数据导出+教练追问对话，PR #12 待合并）
 证据: pytest 157 passed；frontend build 绿；miniprogram logic 15 passed
 评审: 双层并行 22 findings → 15 修复 / 6 defer / 噪声 4，无 blocker，见 docs/review-phase5.md
 工件: docs/prd-phase5.md / docs/architecture-phase5.md / docs/review-phase5.md
