@@ -30,4 +30,17 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ date, status }),
     }),
+  // 五期：教练追问对话
+  sendChat: (message) =>
+    request('/api/coach/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message }),
+    }),
+  chatHistory: (limit = 50) => request(`/api/coach/chat?limit=${limit}`),
+  clearChat: () => request('/api/coach/chat', { method: 'DELETE' }),
 }
+
+// 五期：导出下载直链（同源部署直接 <a href>，浏览器按 Content-Disposition 存文件）
+export const exportUrl = (kind, format = 'csv') =>
+  `${BASE}/api/export/${kind}?format=${format}`

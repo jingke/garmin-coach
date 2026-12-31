@@ -102,6 +102,54 @@ def get_plan(summary: dict) -> str:
     return resp.json()["choices"][0]["message"]["content"]
 
 
+# --- 五期：教练追问对话 ---
+
+CHAT_SYSTEM_PROMPT = (
+    "你是一位经验丰富的跑步教练，正在与用户进行多轮问答。"
+    "第一条用户消息是用户的近期训练摘要（JSON），之后是你们的对话历史，"
+    "最后一条是用户的新问题。\n"
+    "要求：\n"
+    "1. 回答聚焦用户的新问题，结合训练摘要中的数据给出依据；\n"
+    "2. 回答简短可执行（3-6 句话），不要重复摘要全文；\n"
+    "3. 数据不足时明确说明，不要编造；\n"
+    "4. 始终用中文。"
+)
+
+CHAT_MAX_HISTORY_ROUNDS = 10  # LLM 上下文只带最近 10 轮对话
+
+
+def get_chat_reply(summary: dict, history: list[dict], message: str) -> str:
+    """多轮追问：summary 快照 + 最近 10 轮历史 + 新问题，单次非流式调用。"""
+    if not is_configured():
+        raise RuntimeError("未配置 LLM_API_KEY，请在 backend/.env 中填写")
+    msgs = [
+        {"role": "system", "content": CHAT_SYSTEM_PROMPT},
+        {"role": "user", "content": build_user_message(summary)},
+    ]
+    window = history[-2 * CHAT_MAX_HISTORY_ROUNDS:]
+    # 角色归一化：从 user 起、到 assistant 止，丢弃悬空/交错残留，避免连续同 role
+    if window and window[0]["role"] != "user":
+        window = window[1:]
+    if window and window[-1]["role"] != "assistant":
+        window = window[:-1]
+    msgs += [{"role": m["role"], "content": m["content"]} for m in window]
+    msgs.append({"role": "user", "content": message})
+    payload = {
+        "model": config.LLM_MODEL,
+        "messages": msgs,
+    }
+    if config.LLM_TEMPERATURE:
+        payload["temperature"] = float(config.LLM_TEMPERATURE)
+    resp = httpx.post(
+        f"{config.LLM_BASE_URL.rstrip('/')}/chat/completions",
+        headers={"Authorization": f"Bearer {config.LLM_API_KEY}"},
+        json=payload,
+        timeout=60,
+    )
+    resp.raise_for_status()
+    return resp.json()["choices"][0]["message"]["content"]
+
+
 def parse_plan(text: str, today: str | date | None = None) -> list[dict] | None:
     """从 LLM 输出提取并校验课表 JSON 数组；任何不合法都返回 None（调用方降级处理）。
 

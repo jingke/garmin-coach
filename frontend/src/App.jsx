@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { api } from './api'
+import { useEffect, useRef, useState } from 'react'
+import { api, exportUrl } from './api'
 
 function formatDuration(seconds) {
   if (!seconds) return '-'
@@ -146,6 +146,27 @@ function Dashboard() {
         </section>
       )}
 
+      <CoachChat llmConfigured={health?.llm_configured} />
+
+      <section className="mb-8">
+        <h2 className="font-semibold mb-3">导出数据</h2>
+        <div className="flex gap-3 text-sm">
+          <a href={exportUrl('activities')} download className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700">
+            活动 CSV
+          </a>
+          <a href={exportUrl('daily')} download className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700">
+            日汇总 CSV
+          </a>
+          <a href={exportUrl('activities', 'json')} download className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700">
+            活动 JSON
+          </a>
+          <a href={exportUrl('daily', 'json')} download className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700">
+            日汇总 JSON
+          </a>
+        </div>
+        <p className="mt-2 text-xs text-slate-500">导出当前账号全部展示口径数据，不含原始轨迹与睡眠明细。</p>
+      </section>
+
       <section>
         <h2 className="font-semibold mb-3">最近活动</h2>
         <div className="overflow-x-auto rounded-xl border border-slate-800">
@@ -181,6 +202,119 @@ function Dashboard() {
         </div>
       </section>
     </>
+  )
+}
+
+/* ============ 教练追问对话（五期） ============ */
+function CoachChat({ llmConfigured }) {
+  const [history, setHistory] = useState([])
+  const [input, setInput] = useState('')
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState('')
+  const bottomRef = useRef(null)
+  const inflightRef = useRef(false) // 同步防重：闭包竞态下同 tick 连击只发一次
+
+  useEffect(() => {
+    api.chatHistory(50)
+      .then((r) => setHistory(Array.isArray(r.items) ? r.items : []))
+      .catch(() => {}) // 后端未升级等场景静默
+  }, [])
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [history])
+
+  const send = async () => {
+    const msg = input.trim()
+    if (!msg || inflightRef.current) return
+    inflightRef.current = true
+    setSending(true)
+    setError('')
+    setHistory((h) => [...h, { role: 'user', content: msg }])
+    setInput('')
+    try {
+      const r = await api.sendChat(msg)
+      setHistory((h) => [...h, { role: 'assistant', content: r.reply }])
+    } catch (e) {
+      setError(e.message)
+      // 失败重拉服务端历史，避免乐观插入与已落库状态脱节
+      api.chatHistory(50)
+        .then((r) => setHistory(Array.isArray(r.items) ? r.items : []))
+        .catch(() => {})
+    } finally {
+      inflightRef.current = false
+      setSending(false)
+    }
+  }
+
+  const clear = async () => {
+    if (!window.confirm('确定清空与教练的全部对话记录？')) return
+    try {
+      await api.clearChat()
+      setHistory([])
+      setError('')
+    } catch (e) {
+      setError(e.message)
+    }
+  }
+
+  return (
+    <section className="mb-8 p-5 rounded-xl bg-slate-900 border border-slate-800">
+      <div className="flex items-center justify-between mb-3">
+        <h2 className="font-semibold">追问教练</h2>
+        {history.length > 0 && (
+          <button onClick={clear} className="text-xs text-slate-400 hover:text-red-400">
+            清空对话
+          </button>
+        )}
+      </div>
+
+      {history.length > 0 && (
+        <div className="mb-3 max-h-80 overflow-y-auto space-y-2 pr-1">
+          {history.map((m, i) => (
+            <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+              <div
+                className={`max-w-[80%] px-3 py-2 rounded-lg text-sm whitespace-pre-wrap leading-relaxed ${
+                  m.role === 'user'
+                    ? 'bg-sky-600 text-white'
+                    : 'bg-slate-800 text-slate-100'
+                }`}
+              >
+                {m.content}
+              </div>
+            </div>
+          ))}
+          <div ref={bottomRef} />
+        </div>
+      )}
+
+      {error && <p className="mb-3 text-xs text-red-400">{error}</p>}
+
+      {llmConfigured === false ? (
+        <p className="text-xs text-slate-500">
+          AI 教练未配置（在 backend/.env 填 LLM_API_KEY 后可用）
+        </p>
+      ) : (
+        <div className="flex gap-2">
+          <input
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && send()}
+            placeholder="例如：为什么这周要减量？"
+            maxLength={2000}
+            disabled={sending}
+            className="flex-1 px-3 py-2 rounded-lg bg-slate-800 text-sm outline-none focus:ring-1 ring-sky-500 disabled:opacity-50"
+          />
+          <button
+            onClick={send}
+            disabled={sending || !input.trim()}
+            className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm disabled:opacity-50"
+          >
+            {sending ? '发送中…' : '发送'}
+          </button>
+        </div>
+      )}
+    </section>
   )
 }
 

@@ -203,3 +203,92 @@ def test_list_advice_dates(tmp_path):
 
     dates = storage.list_advice_dates(db, "2026-09")
     assert sorted(dates) == ["2026-09-01", "2026-09-13"]
+
+
+# ---- 五期：导出查询 + 教练对话 ----
+
+
+def test_list_activities_all_returns_full_set_without_pagination(tmp_path):
+    db = tmp_path / "t.db"
+    storage.init_db(db)
+    for i in range(60):  # 超过 list_activities 默认 limit
+        a = _sample_activity(act_id=1000 + i, distance=5000.0)
+        a["startTimeLocal"] = f"2026-09-{(i % 28) + 1:02d} 06:00:00"
+        storage.upsert_activity(db, a)
+    soccer = _sample_activity(act_id=9999)
+    soccer["activityType"] = {"typeKey": "soccer"}
+    storage.upsert_activity(db, soccer)
+
+    rows = storage.list_activities_all(db)
+    assert len(rows) == 60  # soccer 被 EXCLUDED_SPORTS 过滤，且不截断
+    assert all(r["sport"] == "running" for r in rows)
+
+
+def test_list_activities_all_isolated_by_user(tmp_path):
+    db = tmp_path / "t.db"
+    storage.init_db(db)
+    storage.upsert_activity(db, _sample_activity(act_id=1), user_id="u1")
+    storage.upsert_activity(db, _sample_activity(act_id=2), user_id="u2")
+
+    assert len(storage.list_activities_all(db, user_id="u1")) == 1
+    assert storage.list_activities_all(db, user_id="u1")[0]["activity_id"] == 1
+
+
+def test_list_daily_range_ascending_with_days_cap(tmp_path):
+    db = tmp_path / "t.db"
+    storage.init_db(db)
+    for i in range(10):
+        storage.upsert_daily(db, f"2026-10-{i + 1:02d}", {"totalSteps": 8000 + i}, None)
+    rows = storage.list_daily_range(db, days=5)
+    assert len(rows) == 5  # 最新 5 天
+    assert [r["date"] for r in rows] == sorted(r["date"] for r in rows)  # 升序
+
+
+def test_list_daily_range_isolated_by_user(tmp_path):
+    db = tmp_path / "t.db"
+    storage.init_db(db)
+    storage.upsert_daily(db, "2026-10-01", {"totalSteps": 1}, None, user_id="u1")
+    storage.upsert_daily(db, "2026-10-01", {"totalSteps": 2}, None, user_id="u2")
+    rows = storage.list_daily_range(db, days=30, user_id="u1")
+    assert len(rows) == 1 and rows[0]["steps"] == 1
+
+
+def test_save_and_list_chats_ascending_with_limit(tmp_path):
+    db = tmp_path / "t.db"
+    storage.init_db(db)
+    storage.save_chat(db, "u1", "user", "为什么这周要减量？")
+    storage.save_chat(db, "u1", "assistant", "因为你的静息心率连续 3 天上升。")
+    storage.save_chat(db, "u1", "user", "那下周呢？")
+
+    rows = storage.list_chats(db, "u1")
+    assert [r["role"] for r in rows] == ["user", "assistant", "user"]
+    assert rows[0]["content"] == "为什么这周要减量？"
+    assert all(r["id"] for r in rows)
+
+    limited = storage.list_chats(db, "u1", limit=2)
+    assert len(limited) == 2
+    assert limited[-1]["content"] == "那下周呢？"  # 取最近 N 条且升序
+
+
+def test_chats_isolated_by_user_and_clear(tmp_path):
+    db = tmp_path / "t.db"
+    storage.init_db(db)
+    storage.save_chat(db, "u1", "user", "a")
+    storage.save_chat(db, "u2", "user", "b")
+
+    assert len(storage.list_chats(db, "u1")) == 1
+
+    storage.clear_chats(db, "u1")
+    assert storage.list_chats(db, "u1") == []
+    assert len(storage.list_chats(db, "u2")) == 1  # 他人记录不受影响
+
+
+def test_coach_chats_has_user_index(tmp_path):
+    db = tmp_path / "t.db"
+    storage.init_db(db)
+    with storage.connect(db) as conn:
+        idx = {
+            r["name"]
+            for r in conn.execute("PRAGMA index_list('coach_chats')")
+        }
+    assert idx, "coach_chats 应有 user_id 索引避免全表扫描"
