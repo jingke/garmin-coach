@@ -40,7 +40,7 @@
 
   <view class="card" wx:if="{{advice}}">
     <view class="stat-label">AI 教练建议 · {{adviceDate}}</view>
-    <text class="advice-text">{{advice}}</text>
+    <text class="advice-text" user-select>{{advice}}</text>
   </view>
 
   <view class="section-title">恢复度</view>
