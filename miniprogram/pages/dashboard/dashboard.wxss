@@ -217,6 +217,10 @@
   font-weight: 600;
 }
 
+.chart-bleed {
+  margin: 0 -24rpx; /* 抵消 .page 内边距，折线从屏幕左边缘到右边缘 */
+}
+
 .line-canvas {
   width: 100%;
   height: 320px;
