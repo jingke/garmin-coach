@@ -146,22 +146,20 @@
 .bind-guide-title { font-size: 30rpx; font-weight: 600; margin-bottom: 8rpx; }
 .bind-guide-sub { font-size: 24rpx; color: #94a3b8; }
 
-.recovery-top {
+.recovery-card {
   display: flex;
-  align-items: center;
-  gap: 28rpx;
-  margin-bottom: 20rpx;
+  justify-content: center;
+  padding: 28rpx 0 24rpx;
+}
+
+.chart-status {
+  margin: 18rpx 0 6rpx;
 }
 
 .ring-canvas {
   width: 150rpx;
   height: 150rpx;
   flex-shrink: 0;
-}
-
-.recovery-info {
-  flex: 1;
-  min-width: 0;
 }
 
 .recovery-status {
@@ -184,12 +182,6 @@
   margin-top: 6rpx;
   font-size: 20rpx;
   color: #fbbf24;
-}
-
-.recovery-empty {
-  font-size: 24rpx;
-  color: #64748b;
-  padding: 12rpx 0 20rpx;
 }
 
 .chart-legend {
