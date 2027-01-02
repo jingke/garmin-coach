@@ -671,7 +671,7 @@ function ScoreRing({ score, statusCls }) {
 
 // 轻量自绘折线（数据点少，不引图表库）；缺数据断线，按连续分段绘制
 function RecoveryChart({ days }) {
-  const W = 660, H = 260, PAD_L = 40, PAD_R = 40, PAD_T = 24, PAD_B = 28
+  const W = 660, H = 300, PAD_L = 40, PAD_R = 40, PAD_T = 28, PAD_B = 30
   const slice = days.slice(-14)
   const n = slice.length
   const ih = H - PAD_T - PAD_B

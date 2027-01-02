@@ -99,14 +99,14 @@ Page({
         dailyRows: daily.items || [],
         loading: false,
       })
-      this.drawRecovery(recDays, recovery && recovery.today, chart)
+      this.drawRecovery(recDays, recovery && recovery.today)
     }).catch((e) => {
       this.setData({ loading: false, message: e.message })
     })
   },
 
   // 恢复度面板 v2：评分环 + 三因子折线（canvas 2d）。测试环境无 canvas，静默跳过。
-  drawRecovery(days, today, chart) {
+  drawRecovery(days, today) {
     if (typeof this.createSelectorQuery !== 'function') return
     const dpr = (wx && wx.getWindowInfo && wx.getWindowInfo().pixelRatio) || 2
     const query = this.createSelectorQuery()
@@ -121,6 +121,8 @@ Page({
       query.select('#recoveryChart').fields({ node: true, size: true }).exec((res) => {
         const r = res && res[0]
         if (!r || !r.node) return
+        // 按画布实际尺寸重算几何：手机 CSS 宽 ~375，用默认 660 会整体缩到 57% 导致字号过小
+        const chart = recoveryLineChart(days, { width: r.width, height: r.height })
         this.paintLines(r.node, r.width, r.height, dpr, chart)
       })
     }
@@ -165,7 +167,7 @@ Page({
     const { padL, padR, padT, padB, width, height } = g
     const ih = height - padT - padB
 
-    ctx.font = '10px sans-serif'
+    ctx.font = '12px sans-serif'
     ctx.textBaseline = 'middle'
     // 横向网格 + 左右轴刻度
     chart.leftTicks.forEach((v) => {
@@ -191,15 +193,16 @@ Page({
       })
     }
     // x 轴日期（今天高亮）
+    ctx.font = '11px sans-serif'
     chart.xLabels.forEach((xl) => {
       ctx.fillStyle = xl.isToday ? '#34d399' : '#475569'
       ctx.textAlign = 'center'
-      ctx.fillText(xl.text, xl.x, height - padB + 12)
+      ctx.fillText(xl.text, xl.x, height - padB + 14)
     })
     // 三因子折线
+    ctx.lineWidth = 2
     chart.series.forEach((s) => {
       ctx.strokeStyle = s.color
-      ctx.lineWidth = 2
       ctx.lineJoin = 'round'
       let prev = null
       s.points.forEach((p) => {
