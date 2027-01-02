@@ -55,6 +55,7 @@
     </view>
     <view class="recovery-empty" wx:elif="{{!recovery.today}}">今日评分不可用（数据不足）</view>
     <block wx:if="{{recovery.days.length >= 3}}">
+      <canvas type="2d" id="recoveryChart" class="line-canvas"></canvas>
       <view class="chart-legend">
         <view class="legend-item" wx:for="{{chartLegend}}" wx:key="key">
           <view class="legend-dot" style="background: {{item.color}}"></view>
@@ -62,7 +63,6 @@
           <text class="legend-val" wx:if="{{item.lastValue != null}}">{{item.lastValue}}</text>
         </view>
       </view>
-      <canvas type="2d" id="recoveryChart" class="line-canvas"></canvas>
     </block>
     <view class="chart-tip" wx:elif="{{recovery.days.length}}">趋势折线需至少 3 天数据（当前 {{recovery.days.length}} 天）</view>
   </view>
