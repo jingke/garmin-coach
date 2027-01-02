@@ -44,21 +44,30 @@
   </view>
 
   <view class="section-title">恢复度</view>
-  <view class="card" wx:if="{{recovery.days.length}}">
-    <view class="recovery-head" wx:if="{{recovery.today}}">
-      <view class="recovery-score">{{recovery.today.recovery_score}}</view>
-      <view class="recovery-factors">
-        <view>睡眠 {{recovery.today.factors.sleep || '-'}} 分</view>
-        <view>静息心率 {{recovery.today.factors.rhr_delta_fmt}}</view>
-        <view>压力 {{recovery.today.factors.stress || '-'}}</view>
+  <block wx:if="{{recovery.days.length || recovery.today}}">
+    <view class="card recovery-card" wx:if="{{recovery.today}}">
+      <canvas type="2d" id="scoreRing" class="ring-canvas"></canvas>
+    </view>
+    <!-- 折线通栏：突破页面内边距，从左边缘到右边缘 -->
+    <view class="chart-bleed" wx:if="{{recovery.days.length >= 3}}">
+      <canvas type="2d" id="recoveryChart" class="line-canvas"></canvas>
+    </view>
+    <!-- 状态文字在图下方 -->
+    <view class="chart-status" wx:if="{{recovery.today}}">
+      <view class="recovery-status st-{{recovery.today.statusClass}}">{{recovery.today.statusLabel}}</view>
+      <view class="recovery-factors">睡眠 {{recovery.today.factors.sleep || '-'}} 分 · 静息心率 {{recovery.today.factors.rhr_delta_fmt}} · 压力 {{recovery.today.factors.stress || '-'}}</view>
+      <view class="recovery-partial" wx:if="{{recovery.today.partial}}">部分数据缺失，评分为估算</view>
+    </view>
+    <view class="chart-tip" wx:elif="{{!recovery.today}}">今日评分不可用（数据不足）</view>
+    <view class="chart-legend" wx:if="{{recovery.days.length >= 3}}">
+      <view class="legend-item" wx:for="{{chartLegend}}" wx:key="key">
+        <view class="legend-dot" style="background: {{item.color}}"></view>
+        <text>{{item.label}}</text>
+        <text class="legend-val" wx:if="{{item.lastValue != null}}">{{item.lastValue}}</text>
       </view>
     </view>
-    <view class="recovery-empty" wx:else>今日评分不可用（数据不足）</view>
-    <view class="act" wx:for="{{recovery.days}}" wx:key="date">
-      <view class="act-main"><text class="act-name">{{item.date}}</text></view>
-      <view class="act-stats">睡眠 {{item.sleep_score || '-'}} · 静息心率 {{item.resting_hr || '-'}} · 压力 {{item.stress_avg || '-'}} · 睡眠时长 {{item.sleep_minutes || '-'}} 分钟</view>
-    </view>
-  </view>
+    <view class="chart-tip" wx:elif="{{recovery.days.length}}">趋势折线需至少 3 天数据（当前 {{recovery.days.length}} 天）</view>
+  </block>
   <view class="empty-tip" wx:else>暂无恢复数据，请先同步</view>
 
   <view class="section-title" wx:if="{{weekBars.length}}">周训练量（km）</view>
