@@ -311,3 +311,20 @@ test('仪表盘：恢复度接口失败/空数据不阻塞仪表盘', async () =
   console.error(e)
   process.exit(1)
 })
+
+
+// ---- 训练效应标签中文化 ----
+const { fmtTeLabel } = require('../utils/format.js')
+
+test('fmtTeLabel 常见标签中文化', () => {
+  assert.strictEqual(fmtTeLabel('AEROBIC_BASE'), '有氧基础')
+  assert.strictEqual(fmtTeLabel('OVERREACHING'), '过度训练')
+  assert.strictEqual(fmtTeLabel('NO_EFFECT'), '无效果')
+  assert.strictEqual(fmtTeLabel('RECOVERY'), '恢复')
+})
+
+test('fmtTeLabel 空值与未知值容错', () => {
+  assert.strictEqual(fmtTeLabel(null), '')
+  assert.strictEqual(fmtTeLabel(''), '')
+  assert.strictEqual(fmtTeLabel('SOME_FUTURE_LABEL'), 'SOME FUTURE LABEL')
+})
