@@ -23,6 +23,21 @@ AUTH_ENABLED=true
 
 - 开发 → 开发管理 → 服务器域名 → request 合法域名：添加 `https://garmin.example.com`
 - 开发者工具里"不校验合法域名"仅用于开发调试
+- 本机固化方式：开发者工具「详情 → 本地设置」勾选一次即可，设置持久化到
+  `project.private.config.json`（已 gitignore，随分支切换不丢）；
+  不要把 `urlCheck:false` 写入共享的 `project.config.json`（会连带提示
+  "工具未校验合法域名…"，且绕过校验的设置不应入库）
+
+### 开发环境 console 三条警告归因（工具侧噪音，项目代码无法消除）
+
+1. `配置中关闭合法域名…` / `工具未校验合法域名…`
+   勾选"不校验合法域名"后工具必然打印：实测开启校验时模拟器对
+   127.0.0.1 / localhost / 局域网 IP 一律 `request:fail url not in domain list`，
+   即本地联调必须关闭校验，此提示是联调开关的固定代价，无害。
+2. `WAAutoService.js` / `WAServiceMainContext.js` `was preloaded using link preload…`
+   开发者工具 3.18.1 自身注入的 preload 标签触发 Chromium 警告（微信开放社区
+   已知问题）；项目内无 HTML/预加载代码。处置：升级工具版本，或在 console
+   过滤 `preloaded using link preload`。
 
 ## 4. 小程序配置与预览
 
