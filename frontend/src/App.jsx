@@ -592,11 +592,22 @@ function StatCard({ label, value }) {
 /* ============ 恢复度（三期）：今日评分卡 + 14 天趋势折线 ============ */
 
 const RECOVERY_LINES = [
-  { key: 'resting_hr', label: '静息心率', color: '#38bdf8' },
-  { key: 'sleep_score', label: '睡眠分', color: '#34d399' },
-  { key: 'stress_avg', label: '压力', color: '#f59e0b' },
+  { key: 'sleep_score', label: '睡眠', color: '#34d399' },
+  { key: 'stress_avg', label: '压力', color: '#a78bfa' },
+  { key: 'resting_hr', label: '静息心率', color: '#f87171' },
 ]
 
+const RECOVERY_STATUS = [
+  { min: 75, label: '恢复良好', cls: 'text-emerald-400' },
+  { min: 50, label: '恢复一般', cls: 'text-amber-400' },
+  { min: 0, label: '恢复欠佳', cls: 'text-red-400' },
+]
+
+function recoveryStatusOf(score) {
+  return RECOVERY_STATUS.find((s) => score >= s.min)
+}
+
+// 恢复度面板 v2：评分环（SVG）+ 三因子折线（睡眠/压力左轴 0-100，RHR 右轴自动）
 function RecoverySection({ recovery }) {
   const { today, days } = recovery
   const hasData = days.length > 0 && days.some((d) =>
@@ -611,61 +622,147 @@ function RecoverySection({ recovery }) {
     )
   }
 
+  const st = today ? recoveryStatusOf(today.recovery_score) : null
+
   return (
     <section className="mb-8 p-5 rounded-xl bg-slate-900 border border-slate-800">
       <h2 className="font-semibold mb-3">恢复度</h2>
-      {today && (
-        <div className="flex items-center gap-6 mb-4">
-          <div className="text-center">
-            <div className="text-3xl font-bold text-emerald-400">{today.recovery_score}</div>
-            <div className="text-xs text-slate-400 mt-1">今日恢复评分</div>
-          </div>
-          <div className="text-xs text-slate-400 leading-relaxed">
-            <p>睡眠 {today.factors.sleep ?? '-'} 分</p>
-            <p>静息心率 {today.factors.rhr_delta == null
-              ? '-'
-              : `${today.factors.rhr_delta > 0 ? '+' : ''}${today.factors.rhr_delta} vs 近7天`}</p>
-            <p>压力 {today.factors.stress ?? '-'}{today.partial ? ' · 部分数据缺失' : ''}</p>
+      {today && st && (
+        <div className="flex items-center gap-6 mb-5">
+          <ScoreRing score={today.recovery_score} statusCls={st.cls} />
+          <div>
+            <div className={`text-xl font-bold ${st.cls}`}>{st.label}</div>
+            <div className="text-xs text-slate-400 mt-1 leading-relaxed">
+              睡眠 {today.factors.sleep ?? '-'} 分 · 静息心率{' '}
+              {today.factors.rhr_delta == null
+                ? '-'
+                : `${today.factors.rhr_delta > 0 ? '+' : ''}${today.factors.rhr_delta} vs 近7天`}{' '}
+              · 压力 {today.factors.stress ?? '-'}
+            </div>
+            {today.partial && (
+              <div className="text-xs text-amber-400 mt-1">部分数据缺失，评分为估算</div>
+            )}
           </div>
         </div>
       )}
-      <RecoveryChart days={days} />
+      {days.length >= 3 ? <RecoveryChart days={days} /> : (
+        <p className="text-xs text-slate-500">趋势折线需至少 3 天数据（当前 {days.length} 天）</p>
+      )}
     </section>
   )
 }
 
-// 轻量自绘折线（数据点少，不引图表库）
+function ScoreRing({ score, statusCls }) {
+  const R = 34, C = 2 * Math.PI * R
+  const color = statusCls.includes('emerald') ? '#34d399'
+    : statusCls.includes('amber') ? '#fbbf24' : '#f87171'
+  return (
+    <svg width="84" height="84" viewBox="0 0 84 84" role="img" aria-label={`恢复分 ${score}`}>
+      <circle cx="42" cy="42" r={R} fill="none" stroke="#1e293b" strokeWidth="7" />
+      <circle cx="42" cy="42" r={R} fill="none" stroke={color} strokeWidth="7"
+        strokeLinecap="round" strokeDasharray={`${(score / 100) * C} ${C}`}
+        transform="rotate(-90 42 42)" />
+      <text x="42" y="40" textAnchor="middle" fill="#f1f5f9"
+        fontSize="20" fontWeight="bold">{score}</text>
+      <text x="42" y="55" textAnchor="middle" fill="#64748b" fontSize="9">恢复分</text>
+    </svg>
+  )
+}
+
+// 轻量自绘折线（数据点少，不引图表库）；缺数据断线，按连续分段绘制
 function RecoveryChart({ days }) {
-  const W = 560, H = 140, PAD = 6
-  const visible = RECOVERY_LINES.filter((l) => days.some((d) => d[l.key] != null))
+  const W = 660, H = 260, PAD_L = 40, PAD_R = 40, PAD_T = 24, PAD_B = 28
+  const slice = days.slice(-14)
+  const n = slice.length
+  const ih = H - PAD_T - PAD_B
+  const xAt = (i) => (n <= 1 ? PAD_L + (W - PAD_L - PAD_R) / 2
+    : PAD_L + (i / (n - 1)) * (W - PAD_L - PAD_R))
+  const yAtLeft = (v) => PAD_T + ih - (Math.max(0, Math.min(100, v)) / 100) * ih
+
+  const rhrVals = slice.map((d) => d.resting_hr).filter((v) => v != null)
+  const rhrLo = rhrVals.length ? Math.floor(Math.min(...rhrVals) - 5) : 0
+  const rhrHi = rhrVals.length ? Math.ceil(Math.max(...rhrVals) + 5) : 1
+  const yAtRight = (v) => PAD_T + ih - ((v - rhrLo) / (rhrHi - rhrLo || 1)) * ih
+
+  const segsOf = (key) => {
+    const segs = []
+    let cur = []
+    slice.forEach((d, i) => {
+      const v = d[key]
+      if (v == null) {
+        if (cur.length) segs.push(cur)
+        cur = []
+        return
+      }
+      const y = key === 'resting_hr' ? yAtRight(v) : yAtLeft(v)
+      cur.push(`${xAt(i).toFixed(1)},${y.toFixed(1)}`)
+    })
+    if (cur.length) segs.push(cur)
+    return segs
+  }
+
+  const visible = RECOVERY_LINES.filter((l) => slice.some((d) => d[l.key] != null))
+
   return (
     <div>
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img">
+        {[0, 25, 50, 75, 100].map((v) => {
+          const y = yAtLeft(v)
+          return (
+            <g key={v}>
+              <line x1={PAD_L} y1={y} x2={W - PAD_R} y2={y} stroke="#1e293b" />
+              <text x={PAD_L - 5} y={y} textAnchor="end" dominantBaseline="middle"
+                fill="#475569" fontSize="10">{v}</text>
+            </g>
+          )
+        })}
+        {rhrVals.length > 0 && (
+          <text x={W - PAD_R + 5} y={yAtRight(rhrLo)} dominantBaseline="middle"
+            fill="#f87171" fontSize="10">{rhrLo}</text>
+        )}
+        {rhrVals.length > 0 && (
+          <text x={W - PAD_R + 5} y={yAtRight(rhrHi)} dominantBaseline="middle"
+            fill="#f87171" fontSize="10">{rhrHi}</text>
+        )}
+        {slice.map((d, i) => (
+          <text key={d.date} x={xAt(i)} y={H - PAD_B + 12} textAnchor="middle"
+            fill={i === n - 1 ? '#34d399' : '#475569'} fontSize="10">
+            {(d.date || '').slice(5)}
+          </text>
+        ))}
+        {visible.map((line) =>
+          segsOf(line.key).map((pts, si) => (
+            <polyline key={`${line.key}-${si}`} points={pts.join(' ')} fill="none"
+              stroke={line.color} strokeWidth="2" strokeLinejoin="round" />
+          ))
+        )}
         {visible.map((line) => {
-          const vals = days.map((d) => d[line.key]).filter((v) => v != null)
-          if (!vals.length) return null
-          const lo = Math.min(...vals), hi = Math.max(...vals)
-          const span = hi - lo || 1
-          const pts = days
-            .map((d, i) => {
-              if (d[line.key] == null) return null
-              const x = PAD + (i / Math.max(days.length - 1, 1)) * (W - 2 * PAD)
-              const y = H - PAD - ((d[line.key] - lo) / span) * (H - 2 * PAD)
-              return `${x.toFixed(1)},${y.toFixed(1)}`
-            })
-            .filter(Boolean)
-            .join(' ')
-          return <polyline key={line.key} points={pts} fill="none"
-            stroke={line.color} strokeWidth="1.8" strokeLinejoin="round" />
+          const lastIdx = (() => {
+            for (let i = slice.length - 1; i >= 0; i--) {
+              if (slice[i][line.key] != null) return i
+            }
+            return -1
+          })()
+          if (lastIdx < 0) return null
+          const v = slice[lastIdx][line.key]
+          const y = line.key === 'resting_hr' ? yAtRight(v) : yAtLeft(v)
+          return <circle key={line.key} cx={xAt(lastIdx)} cy={y} r="3" fill={line.color} />
         })}
       </svg>
-      <div className="flex gap-4 mt-1">
-        {visible.map((line) => (
-          <span key={line.key} className="text-xs text-slate-400 flex items-center gap-1">
-            <span className="inline-block w-2.5 h-0.5" style={{ background: line.color }} />
-            {line.label}
-          </span>
-        ))}
+      <div className="flex gap-4 mt-2">
+        {visible.map((line) => {
+          let last = null
+          for (let i = slice.length - 1; i >= 0; i--) {
+            if (slice[i][line.key] != null) { last = slice[i][line.key]; break }
+          }
+          return (
+            <span key={line.key} className="text-xs text-slate-400 flex items-center gap-1">
+              <span className="inline-block w-2.5 h-0.5" style={{ background: line.color }} />
+              {line.label}
+              {last != null && <span className="text-slate-200 font-semibold">{last}</span>}
+            </span>
+          )
+        })}
       </div>
     </div>
   )

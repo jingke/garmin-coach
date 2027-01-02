@@ -273,9 +273,16 @@ test('仪表盘：恢复度数据组装（评分/因子/空态容错）', async 
   const r = ctx.data.recovery
   assert.strictEqual(r.today.recovery_score, 78)
   assert.strictEqual(r.today.factors.rhr_delta_fmt, '-1 vs 近7天')
+  assert.strictEqual(r.today.statusLabel, '恢复良好')
+  assert.strictEqual(r.today.statusClass, 'good')
   assert.strictEqual(r.days.length, 2)
   assert.strictEqual(r.days[0].sleep_minutes, 400)
   assert.strictEqual(r.days[1].sleep_minutes, null) // 缺 raw_json 不报错
+  // 折线图图例：三因子 + 最新值
+  assert.strictEqual(ctx.data.chartLegend.length, 3)
+  assert.deepStrictEqual(
+    ctx.data.chartLegend.map((l) => l.label), ['睡眠', '压力', '静息心率'])
+  assert.strictEqual(ctx.data.chartLegend[0].lastValue, 82) // 最后一天的睡眠分
 })
 
 test('仪表盘：恢复度接口失败/空数据不阻塞仪表盘', async () => {
@@ -310,4 +317,67 @@ test('仪表盘：恢复度接口失败/空数据不阻塞仪表盘', async () =
 })().catch((e) => {
   console.error(e)
   process.exit(1)
+})
+
+
+// ---- 恢复度三因子折线绘图计算 ----
+const { recoveryLineChart, niceTicks } = require('../utils/chart.js')
+
+const DAYS = [
+  { date: '2026-12-25', sleep_score: 70, stress_avg: 40, resting_hr: 50 },
+  { date: '2026-12-26', sleep_score: 80, stress_avg: 30, resting_hr: 49 },
+  { date: '2026-12-27', sleep_score: null, stress_avg: 55, resting_hr: 52 },
+  { date: '2026-12-28', sleep_score: 60, stress_avg: 60, resting_hr: 54 },
+]
+
+test('recoveryLineChart 三序列坐标与轴', () => {
+  const c = recoveryLineChart(DAYS)
+  assert.strictEqual(c.series.length, 3)
+  const sleep = c.series[0]
+  assert.strictEqual(sleep.label, '睡眠')
+  // 第 1 天睡眠 80 → y = padT + ih*(1-80/100)
+  const { height, padT, padB } = c.geometry
+  const ih = height - padT - padB
+  assert.strictEqual(sleep.points[1][1], Math.round(padT + ih * 0.2))
+  assert.deepStrictEqual(c.leftTicks, [0, 25, 50, 75, 100])
+  assert.ok(c.rightTicks && c.rightTicks.length >= 2) // RHR 右轴自动刻度
+  assert.strictEqual(c.xLabels.length, 4)
+  assert.strictEqual(c.xLabels[3].text, '12-28')
+  assert.strictEqual(c.xLabels[3].isToday, true)
+})
+
+test('recoveryLineChart 缺数据点断线（null 占位）', () => {
+  const c = recoveryLineChart(DAYS)
+  assert.strictEqual(c.series[0].points[2], null) // 12-27 无睡眠分
+  assert.strictEqual(c.series[2].points[2][1] != null, true) // 同天 RHR 有点
+})
+
+test('recoveryLineChart 只取最近 14 天且空输入容错', () => {
+  const many = Array.from({ length: 20 }, (_, i) => ({
+    date: `2026-12-${String(i + 1).padStart(2, '0')}`,
+    sleep_score: 70, stress_avg: 40, resting_hr: 50,
+  }))
+  const c = recoveryLineChart(many)
+  assert.strictEqual(c.xLabels.length, 14)
+  assert.strictEqual(c.xLabels[0].text, '12-07')
+  const empty = recoveryLineChart([])
+  assert.strictEqual(empty.series[0].points.length, 0)
+  assert.strictEqual(empty.rightTicks, null)
+})
+
+test('niceTicks 同值数据不塌缩', () => {
+  const t = niceTicks(50, 50, 4)
+  assert.ok(t.max > t.min)
+  assert.ok(t.ticks.length >= 2)
+})
+
+
+// ---- 恢复度面板 v2：评分状态与图例组装 ----
+const { recoveryStatus } = require('../utils/chart.js')
+
+test('recoveryStatus 评分分档', () => {
+  assert.deepStrictEqual(recoveryStatus(78), { label: '恢复良好', cls: 'good' })
+  assert.deepStrictEqual(recoveryStatus(75), { label: '恢复良好', cls: 'good' })
+  assert.deepStrictEqual(recoveryStatus(50), { label: '恢复一般', cls: 'fair' })
+  assert.deepStrictEqual(recoveryStatus(49), { label: '恢复欠佳', cls: 'poor' })
 })
